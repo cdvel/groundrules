@@ -54,7 +54,7 @@ Hooks come from every settings scope and from enabled plugins. `disableAllHooks`
 
 ## Permission rules
 
-- **Bash:** commands split at `&&`, `||`, `;`, `|` and `&` outside quotes. Deny and ask rules also match commands inside `$(...)` and backticks. Wrappers such as `timeout`, `nice` and `nohup` are stripped first. `*` matches any text including spaces; the legacy `prefix:*` form matches as a prefix. An allow rule must cover every part of a compound command.
+- **Bash:** commands split at `&&`, `||`, `;`, `|`, `|&`, `&` and newlines outside quotes. Deny and ask rules also match commands inside `$(...)` and backticks. Before matching, the wrappers `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin` and `noglob` are stripped, and so is `xargs` without flags. Deny and ask rules also look past any leading variable assignment (`FOO=bar rm -rf tmp/`); allow rules look past only variables Claude Code treats as safe, of which the docs name only `NODE_ENV`, so the tool knows no others (unverified). `*` matches any text including spaces, and `prefix:*` is the same as `prefix *`. An allow rule must cover every part of a compound command.
 - **Read and Edit:** gitignore-style patterns. `//path` is absolute, `~/path` is home-relative, `/path` is relative to the settings file's project, and other paths are relative to the working directory. A pattern without a slash matches at any depth.
 - **WebFetch:** `domain:example.com` matches that host only, `domain:*.example.com` matches subdomains but not the apex, `domain:*` matches any host.
 - **MCP:** `mcp__server` and `mcp__server__*` match every tool of a server, `mcp__server__tool` matches one tool, other globs match by wildcard.

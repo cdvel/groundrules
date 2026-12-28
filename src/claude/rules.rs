@@ -516,7 +516,7 @@ fn program(command: &str) -> &str {
 /// Whether a command line pipes a download into a shell, or runs a shell on
 /// a downloaded script: `curl x | sh`, `bash -c "$(curl x)"`.
 fn runs_download(line: &str) -> bool {
-    let is = |list: &[&str], cmd: &str| list.contains(&program(&shell::strip_wrappers(cmd)));
+    let is = |list: &[&str], cmd: &str| list.contains(&program(&shell::strip_for_deny(cmd)));
     let piped = shell::pipelines(line).iter().any(|p| {
         p.windows(2)
             .any(|w| is(DOWNLOADERS, &w[0]) && is(SHELLS, &w[1]))

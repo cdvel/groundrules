@@ -2,12 +2,18 @@
 //!
 //! Compound commands are split at `&&`, `||`, `;`, `|`, `|&`, `&` and newlines
 //! outside quotes. Deny and ask rules also see commands nested in `$(...)` and
-//! backticks. Wrappers such as `timeout` and `nice` are stripped before matching.
+//! backticks. Wrappers such as `timeout` and `nice`, `xargs` without flags and
+//! leading variable assignments are stripped before matching.
 
 /// Wrappers stripped before matching, per the permissions docs.
 const WRAPPERS: &[&str] = &[
     "timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin", "noglob",
 ];
+
+/// Variables an allow rule matches past, as in `NODE_ENV=test npm test`.
+/// Deny and ask rules match past any assignment. Unverified: the docs name
+/// "certain known-safe variables" and give only this one.
+const SAFE_VARS: &[&str] = &["NODE_ENV"];
 
 /// Simple commands of a command line, wrappers stripped. Includes commands
 /// nested in substitutions when `nested` is true.
@@ -170,9 +176,53 @@ pub fn substitutions(cmd: &str) -> Vec<String> {
 
 /// Remove leading wrapper commands and their options.
 pub fn strip_wrappers(cmd: &str) -> String {
+    strip_prefixes(cmd, false)
+}
+
+/// A command the way deny and ask rules see it: wrappers stripped, and every
+/// leading variable assignment, not only the safe ones.
+pub fn strip_for_deny(cmd: &str) -> String {
+    strip_prefixes(cmd, true)
+}
+
+/// Length of a leading `NAME=value` word, the value possibly quoted.
+fn assignment_len(s: &str) -> Option<(usize, &str)> {
+    let name_end = s.find('=')?;
+    let name = &s[..name_end];
+    let mut chars = name.chars();
+    if !chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let mut quote = None;
+    for (i, c) in s[name_end + 1..].char_indices() {
+        match (quote, c) {
+            (None, '\'' | '"') => quote = Some(c),
+            (Some(q), _) if c == q => quote = None,
+            (None, _) if c.is_whitespace() => return Some((name_end + 1 + i, name)),
+            _ => {}
+        }
+    }
+    Some((s.len(), name))
+}
+
+fn strip_prefixes(cmd: &str, any_var: bool) -> String {
     let mut rest = cmd.trim();
     loop {
+        let assignment =
+            assignment_len(rest).filter(|(_, name)| any_var || SAFE_VARS.contains(name));
+        if let Some((len, _)) = assignment {
+            rest = rest[len..].trim_start();
+            continue;
+        }
         let (word, after) = first_word(rest);
+        if word == "xargs" && !after.starts_with('-') && !after.is_empty() {
+            rest = after;
+            continue;
+        }
         if !WRAPPERS.contains(&word) {
             return rest.to_string();
         }
@@ -285,6 +335,18 @@ mod tests {
         assert_eq!(strip_wrappers("timeout -s KILL 5m nice -n 10 make"), "make");
         assert_eq!(strip_wrappers("nohup stdbuf -o L ./run.sh"), "./run.sh");
         assert_eq!(strip_wrappers("git status"), "git status");
+        assert_eq!(strip_wrappers("xargs grep pattern"), "grep pattern");
+        assert_eq!(strip_wrappers("xargs -n1 grep x"), "xargs -n1 grep x");
+    }
+
+    #[test]
+    fn strips_assignments() {
+        assert_eq!(strip_wrappers("NODE_ENV=test npm test"), "npm test");
+        assert_eq!(strip_wrappers("FOO=bar rm -rf tmp/"), "FOO=bar rm -rf tmp/");
+        assert_eq!(strip_for_deny("FOO=bar rm -rf tmp/"), "rm -rf tmp/");
+        assert_eq!(strip_for_deny("A='x y' B=1 timeout 5 rm x"), "rm x");
+        assert_eq!(strip_for_deny("a=1"), "");
+        assert_eq!(strip_for_deny("ls --color=auto"), "ls --color=auto");
     }
 
     #[test]

@@ -128,7 +128,8 @@ fn evaluate(lists: &Lists, call: &ToolCall, ctx: &PathContext) -> Verdict {
         let parts = shell::simple_commands(command, true);
         for (i, decision) in [(0, Decision::Deny), (1, Decision::Ask)] {
             for part in &parts {
-                if let Some(c) = lists.0[i].iter().find(|c| c.rule.matches_command(part)) {
+                let seen = shell::strip_for_deny(part);
+                if let Some(c) = lists.0[i].iter().find(|c| c.rule.matches_command(&seen)) {
                     verdict.decision = decision;
                     verdict.matches.push(found(c, LISTS[i], Some(part)));
                     return verdict;
