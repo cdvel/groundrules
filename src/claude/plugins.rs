@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::load::{Kind, Scope, read_object};
-use super::resolve::{Resolved, Status, Trust};
+use super::resolve::{Resolved, Status};
 use crate::merge::{Leaf, Node, SrcId};
 
 /// Where a plugin comes from.
@@ -227,11 +227,7 @@ fn installed(r: &Resolved, marketplaces: &[Marketplace], notes: &mut Vec<String>
             Some(root) => {
                 // Unverified: assumes a plugin that only repo settings enable
                 // waits for workspace trust.
-                let status = if r.scope(enabled_by).is_repo() && r.trust != Trust::Accepted {
-                    Status::AfterTrust
-                } else {
-                    Status::Active
-                };
+                let status = r.repo_status(r.scope(enabled_by), false);
                 let source = PluginSource::Installed { enabled_by };
                 if let Some(plugin) = load(r, id.clone(), source, root, status, notes) {
                     out.push(plugin);

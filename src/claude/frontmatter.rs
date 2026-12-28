@@ -16,7 +16,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 use super::Paths;
 use super::load::Scope;
 use super::plugins::Plugin;
-use super::resolve::{Resolved, Status, Trust};
+use super::resolve::{Resolved, Status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefKind {
@@ -114,10 +114,7 @@ impl Definition {
         if self.scope != Scope::Managed && r.flag("allowManagedPermissionRulesOnly").is_some() {
             return Status::Ignored("managed policy allows managed permission rules only");
         }
-        if self.scope.is_repo() && r.trust != Trust::Accepted {
-            return Status::AfterTrust;
-        }
-        Status::Active
+        r.repo_status(self.scope, false)
     }
 
     fn plugin_status(&self) -> Status {

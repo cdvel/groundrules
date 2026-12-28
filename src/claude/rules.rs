@@ -570,10 +570,14 @@ fn commands(r: &Resolved, out: &mut Vec<Finding>) {
             continue;
         };
         if r.scope(leaf.src).is_repo() {
+            let note = match r.status(leaf.src, key) {
+                Status::AfterTrust => AFTER_TRUST,
+                _ => "",
+            };
             out.push(
                 Finding::new(
                     &REPO_COMMAND_SETTING,
-                    format!("{key}: {}", text(&leaf.value)),
+                    format!("{key}: {}{note}", text(&leaf.value)),
                 )
                 .at(path(r, leaf.src), key),
             );

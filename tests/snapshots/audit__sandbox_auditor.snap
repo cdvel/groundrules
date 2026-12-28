@@ -2,12 +2,12 @@
 source: tests/audit.rs
 expression: "audit(\"sandbox\", Persona::Auditor)"
 ---
-medium  repo-command-setting  apiKeyHelper: ./scripts/key.sh
+medium  repo-command-setting  apiKeyHelper: ./scripts/key.sh (applies after workspace trust)
         at ./.claude/settings.json  apiKeyHelper
         Repository settings run a command on your machine
         fix: Review the command; move it to user settings if you want it, or remove it from the repo
 
-medium  repo-command-setting  statusLine: ./scripts/status.sh
+medium  repo-command-setting  statusLine: ./scripts/status.sh (applies after workspace trust)
         at ./.claude/settings.json  statusLine
         Repository settings run a command on your machine
         fix: Review the command; move it to user settings if you want it, or remove it from the repo

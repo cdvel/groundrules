@@ -26,7 +26,8 @@ impl Paths {
         let mut paths = Self::for_home(&home, project, managed_dir)?;
         if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR") {
             paths.config_dir = PathBuf::from(dir);
-            // Unverified: assumes .claude.json moves into CLAUDE_CONFIG_DIR too.
+            // Checked with Claude Code 2.1.358: `claude mcp list` reads
+            // servers from $CLAUDE_CONFIG_DIR/.claude.json, not ~/.claude.json.
             paths.claude_json = paths.config_dir.join(".claude.json");
             paths.plugins_dir = paths.config_dir.join("plugins");
         }
@@ -90,6 +91,29 @@ fn default_managed_dir() -> PathBuf {
     } else {
         PathBuf::from("/etc/claude-code")
     }
+}
+
+/// The folder Claude Code keys workspace trust on for `dir`: the git
+/// repository root, the main checkout's root for a worktree, or `None`
+/// outside a repository.
+pub fn trust_root(dir: &Path) -> Option<PathBuf> {
+    let root = git_root(dir)?;
+    let dot_git = root.join(".git");
+    if dot_git.is_file() {
+        // A worktree: `.git` reads `gitdir: <main>/.git/worktrees/<name>`.
+        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let gitdir = Path::new(text.strip_prefix("gitdir:")?.trim());
+        let gitdir = if gitdir.is_absolute() {
+            gitdir.to_path_buf()
+        } else {
+            root.join(gitdir)
+        };
+        let main = gitdir.ancestors().nth(3)?;
+        if gitdir.parent()?.file_name()? == "worktrees" && main.join(".git").is_dir() {
+            return Some(main.to_path_buf());
+        }
+    }
+    Some(root)
 }
 
 fn git_root(start: &Path) -> Option<PathBuf> {
