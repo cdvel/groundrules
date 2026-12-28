@@ -48,6 +48,8 @@ fn permission_decisions() {
             "NODE_ENV=test git status",
             "CI=1 git status",
             "xargs git status",
+            "Read(~/.claude/secrets/token)",
+            "Read(./secrets/token)",
         ]
     ));
 }

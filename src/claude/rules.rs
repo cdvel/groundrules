@@ -197,7 +197,9 @@ const SECRET_FILES: &[&str] = &[
 /// `allowed-tools` in skills and commands: tools usable without asking while
 /// the skill runs, judged like allow rules.
 fn grants(r: &Resolved, out: &mut Vec<Finding>) {
-    let ctx = path_context(r);
+    // Unverified: assumes `/path` in a definition's `allowed-tools` anchors
+    // at the project.
+    let ctx = path_context(r, None);
     for def in &r.defs {
         let note = match def.grant_status(r) {
             Status::Active => "",
@@ -235,11 +237,11 @@ fn permissions(r: &Resolved, out: &mut Vec<Finding>) {
         }
     }
 
-    let ctx = path_context(r);
     for item in r.settings.items("permissions.allow") {
         let Some((src, note)) = effective_srcs(r, item, "permissions.allow") else {
             continue;
         };
+        let ctx = path_context(r, Some(src));
         let rule_text = text(&item.value);
         let Some(parsed) = PermissionRule::parse(&rule_text) else {
             continue;
@@ -298,6 +300,7 @@ fn permissions(r: &Resolved, out: &mut Vec<Finding>) {
     if !sandbox_on {
         for item in r.settings.items("permissions.deny") {
             let rule_text = text(&item.value);
+            let ctx = path_context(r, Some(item.srcs[0]));
             let protects_secret = PermissionRule::parse(&rule_text).is_some_and(|rule| {
                 rule.tool == "Read"
                     && SECRET_FILES
