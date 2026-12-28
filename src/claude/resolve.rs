@@ -278,9 +278,7 @@ impl Resolved {
         if AFTER_FOLDER_TRUST.iter().any(|k| key.starts_with(k)) {
             return self.repo_status(scope, true);
         }
-        if AFTER_TRUST.iter().any(|k| key.starts_with(k))
-            || COMMAND_SETTINGS.iter().any(|k| key == *k)
-        {
+        if AFTER_TRUST.iter().any(|k| key.starts_with(k)) || COMMAND_SETTINGS.contains(&key) {
             return self.repo_status(scope, false);
         }
         Status::Active
