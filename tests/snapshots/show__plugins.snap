@@ -48,3 +48,6 @@ Plugins (only their hooks are read)
   shared@m  true  project  (1 hook)
   note: Plugin gone@m is enabled in ~/.claude/settings.json but not installed, so its hooks don't run
   note: Plugin guard@m: hooks path "../outside.json" in ~/.claude/plugins/cache/m/guard/1.0.0/.claude-plugin/plugin.json is outside the plugin, so it isn't read
+
+Skills, commands and agents (plugin ones are not read)
+  none

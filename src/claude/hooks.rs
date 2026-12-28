@@ -1,13 +1,16 @@
-//! Hooks from settings files and enabled plugins: where each is defined and
-//! whether Claude Code runs it.
+//! Hooks from settings files, enabled plugins, and skill and agent
+//! frontmatter: where each is defined and whether Claude Code runs it.
 //!
-//! Not yet read: hooks in skill and agent frontmatter, and in `--settings`.
+//! Not yet read: hooks passed with `--settings` or `--agents`, and hooks of
+//! plugin skills and agents.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::frontmatter::{DefKind, Definition};
+use super::load::Scope;
 use super::plugins::{self, Plugin};
 use super::resolve::{Resolved, Status};
 use crate::merge::{Node, SrcId};
@@ -61,6 +64,13 @@ pub enum Origin {
     Settings { srcs: Vec<SrcId>, src: SrcId },
     /// A hook file of an enabled plugin.
     Plugin { id: String, enabled_by: SrcId },
+    /// The frontmatter of a skill, command or agent. Its hooks run only
+    /// while it does.
+    Definition {
+        kind: DefKind,
+        name: String,
+        scope: Scope,
+    },
 }
 
 /// One hook handler, where it is defined, and whether it runs.
@@ -72,13 +82,19 @@ pub struct Hook {
     pub handler: Handler,
     pub origin: Origin,
     /// The file that defines it: the settings file of `Origin::Settings::src`,
-    /// or the plugin's hook file or manifest.
+    /// the plugin's hook file or manifest, or the skill or agent file.
     pub path: PathBuf,
     pub status: Status,
 }
 
-/// Every hook handler: settings groups first, by event, then each plugin's.
-pub fn collect(r: &Resolved, plugins: &[Plugin], notes: &mut Vec<String>) -> Vec<Hook> {
+/// Every hook handler: settings groups first, by event, then each plugin's,
+/// then each skill's, command's and agent's.
+pub fn collect(
+    r: &Resolved,
+    plugins: &[Plugin],
+    defs: &[Definition],
+    notes: &mut Vec<String>,
+) -> Vec<Hook> {
     let mut out = Vec::new();
 
     if let Some(Node::Object(events)) = r.settings.get("hooks") {
@@ -111,6 +127,28 @@ pub fn collect(r: &Resolved, plugins: &[Plugin], notes: &mut Vec<String>) -> Vec
                 for group in groups.as_array().into_iter().flatten() {
                     add_group(&mut out, event, group, &origin, &file.path, status);
                 }
+            }
+        }
+    }
+
+    for def in defs {
+        let Some(Value::Object(events)) = def.hooks() else {
+            continue;
+        };
+        let status = def.hook_status(r);
+        let origin = Origin::Definition {
+            kind: def.kind,
+            name: def.name.clone(),
+            scope: def.scope,
+        };
+        for (event, groups) in events {
+            // Claude Code turns an agent's Stop hook into SubagentStop.
+            let event = match (def.kind, event.as_str()) {
+                (DefKind::Agent, "Stop") => "SubagentStop",
+                _ => event,
+            };
+            for group in groups.as_array().into_iter().flatten() {
+                add_group(&mut out, event, group, &origin, &def.path, status);
             }
         }
     }

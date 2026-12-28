@@ -39,6 +39,7 @@ pub fn render(r: &Resolved, style: Style) -> String {
     env(r, &mut out);
     sandbox(r, &mut out);
     plugins(r, &mut out);
+    definitions(r, &mut out);
     dropped(r, &mut out);
     out.text
 }
@@ -226,6 +227,9 @@ fn hooks(r: &Resolved, out: &mut Out) {
                 let from = match &h.origin {
                     Origin::Settings { srcs, .. } => labels(r, srcs),
                     Origin::Plugin { id, .. } => format!("plugin {id}"),
+                    Origin::Definition { kind, name, scope } => {
+                        format!("{} {name} ({})", kind.name(), scope.name())
+                    }
                 };
                 (
                     h.matcher.clone(),
@@ -392,7 +396,7 @@ fn plugins(r: &Resolved, out: &mut Out) {
     heading(out, "Plugins (only their hooks are read)");
     let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") else {
         let _ = writeln!(out, "  none");
-        for note in &r.notes {
+        for note in &r.plugin_notes {
             let _ = writeln!(out, "  note: {note}");
         }
         return;
@@ -409,7 +413,7 @@ fn plugins(r: &Resolved, out: &mut Out) {
         })
         .collect();
     rows(out, "  ", &list);
-    for note in &r.notes {
+    for note in &r.plugin_notes {
         let _ = writeln!(out, "  note: {note}");
     }
 }
@@ -428,6 +432,75 @@ fn plugin_hooks(r: &Resolved, name: &str) -> String {
         0 => "  (no hooks)".into(),
         1 => "  (1 hook)".into(),
         n => format!("  ({n} hooks)"),
+    }
+}
+
+fn definitions(r: &Resolved, out: &mut Out) {
+    heading(
+        out,
+        "Skills, commands and agents (plugin ones are not read)",
+    );
+    let mut quiet = 0;
+    for def in &r.defs {
+        let grants = def.allowed_tools();
+        let tools = def.tools();
+        let mode = def.permission_mode();
+        let hooks = r.hooks.iter().filter(|h| h.path == def.path).count();
+        if grants.is_empty() && tools.is_empty() && mode.is_none() && hooks == 0 {
+            quiet += 1;
+            continue;
+        }
+        let replaced = match def.replaced_by {
+            Some(i) => {
+                let w = &r.defs[i];
+                format!(
+                    "  (replaced by the {} {} of the same name)",
+                    w.scope.name(),
+                    w.kind.name()
+                )
+            }
+            None => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "  {} {}  {}  {}{replaced}",
+            def.kind.name(),
+            def.name,
+            def.scope.name(),
+            r.paths.display(&def.path)
+        );
+        if !grants.is_empty() {
+            let note = match def.replaced_by {
+                Some(_) => String::new(),
+                None => status_note(def.grant_status(r)),
+            };
+            let _ = writeln!(out, "    allowed-tools: {}{note}", grants.join(", "));
+        }
+        if !tools.is_empty() {
+            let _ = writeln!(out, "    tools: {}", tools.join(", "));
+        }
+        if let Some(mode) = mode {
+            let _ = writeln!(out, "    permissionMode: {mode}");
+        }
+        if hooks > 0 {
+            let s = if hooks == 1 { "" } else { "s" };
+            let _ = writeln!(out, "    {hooks} hook{s}, listed under Hooks");
+        }
+    }
+    match (quiet, r.defs.len()) {
+        (_, 0) => {
+            let _ = writeln!(out, "  none");
+        }
+        (0, _) => {}
+        (n, _) => {
+            let _ = writeln!(
+                out,
+                "  {n} more without allowed-tools, tools, a permission mode or hooks"
+            );
+        }
+    }
+    for note in &r.def_notes {
+        let _ = writeln!(out, "  note: {note}");
     }
 }
 

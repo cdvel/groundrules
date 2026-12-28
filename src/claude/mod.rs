@@ -6,6 +6,7 @@
 
 pub mod audit;
 pub mod decide;
+pub mod frontmatter;
 pub mod hooks;
 pub mod load;
 pub mod mcp;
