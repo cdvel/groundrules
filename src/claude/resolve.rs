@@ -38,6 +38,10 @@ const AFTER_FOLDER_TRUST: &[&str] = &[
     "extraKnownMarketplaces",
 ];
 
+/// Settings Claude Code takes whole from the highest scope that sets them,
+/// instead of merging their keys.
+const WHOLE_VALUE: &[&str] = &["modelPicker"];
+
 /// Settings that run a command or script.
 pub const COMMAND_SETTINGS: &[&str] = &[
     "apiKeyHelper",
@@ -130,6 +134,11 @@ pub fn resolve(paths: Paths) -> Resolved {
     for (id, source, doc) in loaded.of_kind(Kind::Settings) {
         let mut doc = doc.clone();
         drop_unsupported(source.scope, id, &mut doc, &mut dropped);
+        for key in WHOLE_VALUE {
+            if doc.get(key).is_some() {
+                settings.remove(key);
+            }
+        }
         settings.merge(&doc, id);
     }
 

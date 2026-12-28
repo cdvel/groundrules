@@ -153,7 +153,7 @@ Inputs and behavior: [`docs/github-action.md`](docs/github-action.md).
 
 ## Tests
 
-84 tests: 35 unit tests and 49 integration tests that run the commands over fixture trees standing in for a machine. Output is checked against snapshots in [`tests/snapshots`](tests/snapshots). CI runs them on Linux and macOS with stable Rust and 1.85.
+85 tests: 36 unit tests and 49 integration tests that run the commands over fixture trees standing in for a machine. Output is checked against snapshots in [`tests/snapshots`](tests/snapshots). CI runs them on Linux and macOS with stable Rust and 1.85.
 
 ## License
 
