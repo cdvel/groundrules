@@ -10,6 +10,7 @@
 - Local: `.claude/settings.local.json` at the git root
 - `~/.claude.json`: user and local MCP servers, and per-folder workspace trust
 - `.mcp.json`: project MCP servers
+- Plugins: each plugin turned on in `enabledPlugins` and recorded in `installed_plugins.json` under `~/.claude/plugins` (or `CLAUDE_CODE_PLUGIN_CACHE_DIR`). Only their hooks are read: `hooks/hooks.json`, then the manifest's `hooks` entries. Their MCP servers, commands, skills and agents are not
 
 Command-line flags such as `--settings` and `--dangerously-skip-permissions`, and policy delivered from a server, are not visible to a file-based audit.
 
@@ -22,6 +23,10 @@ Files must be strict JSON. A file with comments or a trailing comma is not loade
 ## Workspace trust
 
 Repository allow rules, env, hooks and similar settings apply only after the trust dialog, recorded in `~/.claude.json`. Trust of a parent folder is treated as covering its subfolders (unverified).
+
+## Hooks
+
+Hooks come from every settings scope and from enabled plugins. `disableAllHooks` set in managed policy turns off every hook; set in another scope it turns off every hook except those in managed policy. `allowManagedHooksOnly` (managed only) turns off every hook except those in managed policy and those of plugins that managed policy enables. Hooks of a plugin that only project or local settings enable wait for workspace trust (unverified). Hooks in skill and agent frontmatter are not read yet.
 
 ## Environment variables
 

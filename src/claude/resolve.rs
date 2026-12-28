@@ -3,8 +3,10 @@
 use serde_json::Value;
 
 use super::Paths;
+use super::hooks::{self, Hook};
 use super::load::{Kind, Loaded, Scope, load};
 use super::mcp::{McpServer, resolve_mcp};
+use super::plugins::{self, Plugin};
 use crate::merge::{Leaf, Node, SrcId};
 
 /// Settings only honored in managed policy.
@@ -76,6 +78,12 @@ pub struct Resolved {
     pub dropped: Vec<Dropped>,
     pub trust: Trust,
     pub mcp: Vec<McpServer>,
+    /// Enabled plugins installed on disk.
+    pub plugins: Vec<Plugin>,
+    /// Hooks from settings files and enabled plugins.
+    pub hooks: Vec<Hook>,
+    /// Plugins that are enabled but don't load, and plugin files that are ignored.
+    pub notes: Vec<String>,
 }
 
 pub fn resolve(paths: Paths) -> Resolved {
@@ -91,14 +99,22 @@ pub fn resolve(paths: Paths) -> Resolved {
 
     let trust = trust_state(&paths, &loaded);
     let mcp = resolve_mcp(&paths, &loaded, &settings, trust);
-    Resolved {
+    let mut r = Resolved {
         paths,
         loaded,
         settings,
         dropped,
         trust,
         mcp,
-    }
+        plugins: Vec::new(),
+        hooks: Vec::new(),
+        notes: Vec::new(),
+    };
+    let mut notes = Vec::new();
+    r.plugins = plugins::enabled(&r, &mut notes);
+    r.hooks = hooks::collect(&r, &r.plugins, &mut notes);
+    r.notes = notes;
+    r
 }
 
 impl Resolved {
@@ -106,22 +122,53 @@ impl Resolved {
         self.loaded.sources[src].scope
     }
 
-    fn managed_flag(&self, key: &str) -> bool {
+    /// The source that sets `key` to `true` in the merged settings, if any.
+    pub fn flag(&self, key: &str) -> Option<SrcId> {
         self.settings
             .leaf(key)
-            .is_some_and(|l| l.value == Value::Bool(true))
+            .filter(|l| l.value == Value::Bool(true))
+            .map(|l| l.src)
+    }
+
+    fn managed_flag(&self, key: &str) -> bool {
+        self.flag(key).is_some()
+    }
+
+    /// Whether Claude Code runs a hook defined in settings of `scope`, or,
+    /// with `plugin`, a hook of a plugin that settings of `scope` enable.
+    ///
+    /// `allowManagedHooksOnly` (managed only) turns off every hook except
+    /// those in managed settings and those of plugins managed settings enable.
+    /// `disableAllHooks` in managed settings turns off every hook; set
+    /// elsewhere it turns off every hook except those in managed settings.
+    /// Hooks in repo files wait for workspace trust.
+    pub fn hook_status(&self, scope: Scope, plugin: bool) -> Status {
+        if scope != Scope::Managed && self.managed_flag("allowManagedHooksOnly") {
+            return Status::Ignored("managed policy allows managed hooks only");
+        }
+        if let Some(src) = self.flag("disableAllHooks") {
+            if self.scope(src) == Scope::Managed {
+                return Status::Ignored("disableAllHooks is set in managed settings");
+            }
+            // Unverified: assumes plugins that managed settings enable are
+            // not managed hooks here, as they are for allowManagedHooksOnly.
+            if plugin || scope != Scope::Managed {
+                return Status::Ignored("disableAllHooks is set");
+            }
+        }
+        // Unverified for plugins: assumes hooks of a plugin that only repo
+        // settings enable wait for trust, as the plugin's other parts do.
+        if scope.is_repo() && self.trust != Trust::Accepted {
+            return Status::AfterTrust;
+        }
+        Status::Active
     }
 
     /// Status of a value under `key` (dotted path) contributed by `src`.
     pub fn status(&self, src: SrcId, key: &str) -> Status {
         let scope = self.scope(src);
-        if key.starts_with("hooks") && scope != Scope::Managed {
-            if self.managed_flag("allowManagedHooksOnly") {
-                return Status::Ignored("managed policy allows managed hooks only");
-            }
-            if self.managed_flag("disableAllHooks") {
-                return Status::Ignored("disableAllHooks is set");
-            }
+        if key.starts_with("hooks") {
+            return self.hook_status(scope, false);
         }
         if key.starts_with("permissions.")
             && scope != Scope::Managed

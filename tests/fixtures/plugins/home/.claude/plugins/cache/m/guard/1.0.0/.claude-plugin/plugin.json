@@ -1,0 +1,8 @@
+{
+  "name": "guard",
+  "hooks": [
+    "./extra/hooks.json",
+    { "Stop": [{ "hooks": [{ "type": "prompt", "prompt": "Check the work is done" }] }] },
+    "../outside.json"
+  ]
+}

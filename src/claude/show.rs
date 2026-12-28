@@ -1,9 +1,11 @@
 //! Terminal rendering of the effective configuration (`show`).
 
+use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 
 use serde_json::Value;
 
+use super::hooks::{Hook, Origin};
 use super::load::{Kind, Scope};
 use super::mcp::{McpServer, McpStatus};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status, Trust};
@@ -208,42 +210,32 @@ fn item_rows(r: &Resolved, items: &[Item], key: &str) -> Vec<(String, String, St
 
 fn hooks(r: &Resolved, out: &mut Out) {
     heading(out, "Hooks");
-    let Some(Node::Object(events)) = r.settings.get("hooks") else {
+    if r.hooks.is_empty() {
         let _ = writeln!(out, "  none");
         return;
-    };
-    for (event, node) in events {
-        let Node::List(groups) = node else { continue };
+    }
+    let mut events: BTreeMap<&str, Vec<&Hook>> = BTreeMap::new();
+    for hook in &r.hooks {
+        events.entry(&hook.event).or_default().push(hook);
+    }
+    for (event, hooks) in events {
         let _ = writeln!(out, "  {event}");
-        let mut list = Vec::new();
-        for group in groups {
-            let matcher = group.value.get("matcher").map(text).unwrap_or_default();
-            let matcher = if matcher.is_empty() {
-                "*".into()
-            } else {
-                matcher
-            };
-            let handlers = group.value.get("hooks").and_then(Value::as_array);
-            for h in handlers.into_iter().flatten() {
-                list.push((
-                    matcher.clone(),
-                    format!("{}  {}", handler(h), labels(r, &group.srcs)),
-                    status_note(r.best_status(&group.srcs, "hooks")),
-                ));
-            }
-        }
+        let list: Vec<_> = hooks
+            .iter()
+            .map(|h| {
+                let from = match &h.origin {
+                    Origin::Settings { srcs, .. } => labels(r, srcs),
+                    Origin::Plugin { id, .. } => format!("plugin {id}"),
+                };
+                (
+                    h.matcher.clone(),
+                    format!("{}  {from}", h.handler),
+                    status_note(h.status),
+                )
+            })
+            .collect();
         rows(out, "    ", &list);
     }
-}
-
-fn handler(h: &Value) -> String {
-    let kind = h.get("type").map(text).unwrap_or_else(|| "command".into());
-    let target = ["command", "url", "tool", "prompt"]
-        .iter()
-        .find_map(|k| h.get(*k))
-        .map(text)
-        .unwrap_or_default();
-    format!("{kind}: {target}")
 }
 
 fn mcp(r: &Resolved, out: &mut Out) {
@@ -397,12 +389,12 @@ fn flatten(r: &Resolved, path: &str, node: &Node, out: &mut Vec<(String, String,
 }
 
 fn plugins(r: &Resolved, out: &mut Out) {
-    heading(
-        out,
-        "Plugins (hooks and MCP servers from plugins are not read yet)",
-    );
+    heading(out, "Plugins (only their hooks are read)");
     let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") else {
         let _ = writeln!(out, "  none");
+        for note in &r.notes {
+            let _ = writeln!(out, "  note: {note}");
+        }
         return;
     };
     let list: Vec<_> = plugins
@@ -411,12 +403,32 @@ fn plugins(r: &Resolved, out: &mut Out) {
             Node::Scalar(leaf) => Some((
                 name.clone(),
                 format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
-                String::new(),
+                plugin_hooks(r, name),
             )),
             _ => None,
         })
         .collect();
     rows(out, "  ", &list);
+    for note in &r.notes {
+        let _ = writeln!(out, "  note: {note}");
+    }
+}
+
+/// How many hooks an installed, enabled plugin defines.
+fn plugin_hooks(r: &Resolved, name: &str) -> String {
+    if !r.plugins.iter().any(|p| p.id == name) {
+        return String::new();
+    }
+    let count = r
+        .hooks
+        .iter()
+        .filter(|h| matches!(&h.origin, Origin::Plugin { id, .. } if id == name))
+        .count();
+    match count {
+        0 => "  (no hooks)".into(),
+        1 => "  (1 hook)".into(),
+        n => format!("  ({n} hooks)"),
+    }
 }
 
 fn dropped(r: &Resolved, out: &mut Out) {

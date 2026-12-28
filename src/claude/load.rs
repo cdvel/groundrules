@@ -81,34 +81,33 @@ impl Loaded {
     }
 
     fn add(&mut self, scope: Scope, kind: Kind, path: PathBuf) {
-        let text = match fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(e) => {
-                self.ignored.push(Ignored {
-                    path,
-                    reason: format!("unreadable: {e}"),
-                });
-                return;
-            }
-        };
-        // Strict JSON, like Claude Code: comments or trailing commas make the
-        // whole file ignored.
-        match serde_json::from_str::<Value>(&text) {
-            Ok(v @ Value::Object(_)) => {
+        match read_object(&path) {
+            None => {}
+            Some(Ok(v)) => {
                 self.sources.push(Source { scope, kind, path });
                 self.docs.push(v);
             }
-            Ok(_) => self.ignored.push(Ignored {
-                path,
-                reason: "top level is not a JSON object".into(),
-            }),
-            Err(e) => self.ignored.push(Ignored {
-                path,
-                reason: format!("invalid JSON: {e}"),
-            }),
+            Some(Err(reason)) => self.ignored.push(Ignored { path, reason }),
         }
     }
+}
+
+/// Read a JSON file whose top level is an object. `None` when the file does
+/// not exist; otherwise the document, or why Claude Code would ignore it.
+///
+/// Strict JSON, like Claude Code: comments or trailing commas make the whole
+/// file ignored.
+pub fn read_object(path: &Path) -> Option<Result<Value, String>> {
+    let text = match fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(Err(format!("unreadable: {e}"))),
+    };
+    Some(match serde_json::from_str::<Value>(&text) {
+        Ok(v @ Value::Object(_)) => Ok(v),
+        Ok(_) => Err("top level is not a JSON object".into()),
+        Err(e) => Err(format!("invalid JSON: {e}")),
+    })
 }
 
 /// Load every config source, settings files in ascending precedence.

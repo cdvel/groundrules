@@ -28,3 +28,8 @@ fn managed() {
 fn ignored() {
     insta::assert_snapshot!(show("ignored"));
 }
+
+#[test]
+fn plugins() {
+    insta::assert_snapshot!(show("plugins"));
+}

