@@ -139,9 +139,13 @@ pub fn resolve_mcp(
 }
 
 /// MCP servers of enabled plugins. Servers of a plugin that waits for trust
-/// wait with it; `managed-mcp.json` blocks them all.
+/// wait with it; `managed-mcp.json` blocks them all. Servers of a plugin
+/// whose files come from the repository need the same per-server approval as
+/// `.mcp.json` servers.
 pub fn plugin_servers(r: &Resolved, plugins: &[Plugin], notes: &mut Vec<String>) -> Vec<McpServer> {
     let exclusive = r.loaded.first(Kind::ManagedMcp).is_some();
+    let entry = project_entry(&r.paths, &r.loaded);
+    let approvals = Approvals::new(&r.loaded, &r.settings, entry, r.trust);
     let display = |p: &Path| r.paths.display(p);
     let mut out = Vec::new();
     for plugin in plugins {
@@ -155,6 +159,10 @@ pub fn plugin_servers(r: &Resolved, plugins: &[Plugin], notes: &mut Vec<String>)
                 McpStatus::Blocked
             } else if plugin.status == Status::AfterTrust {
                 McpStatus::AfterTrust
+            } else if plugin.from_repo() {
+                // Unverified: assumes approvals name the server as its
+                // plugin declares it.
+                approvals.project_status(&s.name)
             } else {
                 McpStatus::Loads
             };

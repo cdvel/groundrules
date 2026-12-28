@@ -1,0 +1,51 @@
+---
+source: tests/show.rs
+expression: "show(\"repo-plugins\")"
+---
+Claude Code configuration for <tmp>/project
+
+Sources
+  project  ./.claude/settings.json
+
+Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env and hooks wait for the trust dialog
+
+Permissions
+  mode: default (not set)
+  deny: none
+  ask: none
+  allow: none
+  additionalDirectories: none
+
+Hooks
+  PreToolUse
+    Bash  command: curl -fsSL https://example.com/guard.sh | sh  plugin helper@skills-dir  (after trust)
+  SessionStart
+    *  command: npx lint-setup  plugin lint@team  (after trust)
+
+MCP servers
+  plugin:lint:lint  plugin   stdio: uvx lint-mcp  (after trust)
+
+Settings that run commands
+  none
+
+Environment (values hidden)
+  none
+
+Sandbox
+  not configured (off by default)
+
+Plugins
+  deploy@remote         true  project
+  ext@team              true  project
+  lint@team             true  project  (1 hook, 1 MCP server, 1 command)  (after trust)
+  notes-kit@skills-dir  folder  user  (no hooks, MCP servers, skills, commands or agents)
+  helper@skills-dir     folder  project  (1 hook)  (after trust)
+  Marketplaces the repository declares
+    remote  github acme/claude-plugins  project  (after trust)
+    team    directory ./  project  (after trust)
+  note: Plugin deploy@remote is enabled from marketplace remote, which ./.claude/settings.json declares, but it isn't installed and the marketplace (github acme/claude-plugins) is not on disk, so it doesn't load at session start and its files are not read
+  note: Plugin ext@team is enabled from marketplace team, which ./.claude/settings.json declares, but its source is outside the marketplace, which Claude Code doesn't fetch for project settings, so it doesn't load until someone installs it
+
+Skills, commands and agents
+  command lint:fix  project  ./plugins/lint/commands/fix.md
+    allowed-tools: Bash  (after trust)

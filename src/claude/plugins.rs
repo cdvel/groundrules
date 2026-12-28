@@ -1,13 +1,20 @@
-//! Enabled plugins and what they ship: hook files, MCP servers, and the
+//! Plugins that load and what they ship: hook files, MCP servers, and the
 //! folders holding their skills, commands and agents.
 //!
-//! Not read: LSP servers, monitors, output styles and themes.
+//! Three sources: installed plugins turned on in `enabledPlugins`; plugin
+//! folders under a `skills/` directory (`<name>@skills-dir`); and plugins
+//! listed by relative path in a local marketplace that the repository
+//! declares in `extraKnownMarketplaces`.
+//!
+//! Not read: LSP servers, monitors, output styles and themes, and components
+//! a marketplace entry declares inline.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::load::{Scope, read_object};
+use super::load::{Kind, Scope, read_object};
 use super::resolve::{Resolved, Status, Trust};
 use crate::merge::{Leaf, Node, SrcId};
 
@@ -17,6 +24,48 @@ pub enum PluginSource {
     /// Installed from a marketplace and turned on in `enabledPlugins` by
     /// this settings file.
     Installed { enabled_by: SrcId },
+    /// A folder with `.claude-plugin/plugin.json` under `~/.claude/skills/`
+    /// or the project's `.claude/skills/`.
+    SkillsDir { scope: Scope },
+    /// Listed by relative path in a local marketplace the repository
+    /// declares, and loaded in place. `from_repo` when the folder is inside
+    /// the repository.
+    RepoMarketplace {
+        enabled_by: SrcId,
+        marketplace: String,
+        from_repo: bool,
+    },
+}
+
+/// A marketplace a repository settings file declares in
+/// `extraKnownMarketplaces`.
+#[derive(Debug, Clone)]
+pub struct Marketplace {
+    pub name: String,
+    pub declared_in: SrcId,
+    /// The `source` object.
+    pub source: Value,
+    /// Whether Claude Code registers it: after trust in the folder that
+    /// holds the settings file, unless managed policy blocks the source.
+    pub status: Status,
+    /// The marketplace root, when the source is a local path.
+    pub root: Option<PathBuf>,
+}
+
+impl Marketplace {
+    /// The source in one line: `github acme/tools`, `directory ./`.
+    pub fn describe(&self) -> String {
+        let kind = self
+            .source
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("?");
+        let target = ["repo", "url", "path", "package", "name"]
+            .iter()
+            .find_map(|k| self.source.get(*k).and_then(Value::as_str))
+            .unwrap_or("");
+        format!("{kind} {target}").trim_end().to_string()
+    }
 }
 
 /// An enabled plugin that is on disk.
@@ -44,6 +93,8 @@ impl Plugin {
     pub fn scope(&self, r: &Resolved) -> Scope {
         match self.source {
             PluginSource::Installed { enabled_by } => r.scope(enabled_by),
+            PluginSource::SkillsDir { scope } => scope,
+            PluginSource::RepoMarketplace { .. } => Scope::Project,
         }
     }
 
@@ -52,6 +103,8 @@ impl Plugin {
     pub fn from_repo(&self) -> bool {
         match self.source {
             PluginSource::Installed { .. } => false,
+            PluginSource::SkillsDir { scope } => scope.is_repo(),
+            PluginSource::RepoMarketplace { from_repo, .. } => from_repo,
         }
     }
 
@@ -113,10 +166,18 @@ pub struct HookFile {
     pub events: Value,
 }
 
+/// Every plugin that loads: installed ones, skills-directory ones, and those
+/// of local marketplaces the repository declares. Plugins that are enabled
+/// but don't load get a line in `notes`.
+pub fn enabled(r: &Resolved, marketplaces: &[Marketplace], notes: &mut Vec<String>) -> Vec<Plugin> {
+    let mut out = installed(r, marketplaces, notes);
+    out.extend(skills_dir(r, notes));
+    out
+}
+
 /// Plugins turned on in the merged `enabledPlugins` and installed for this
-/// project. A plugin that is enabled but not installed, or whose manifest is
-/// invalid, gets a line in `notes`.
-pub fn enabled(r: &Resolved, notes: &mut Vec<String>) -> Vec<Plugin> {
+/// project, then plugins of repository marketplaces that load in place.
+fn installed(r: &Resolved, marketplaces: &[Marketplace], notes: &mut Vec<String>) -> Vec<Plugin> {
     let Some(Node::Object(entries)) = r.settings.get("enabledPlugins") else {
         return Vec::new();
     };
@@ -139,12 +200,23 @@ pub fn enabled(r: &Resolved, notes: &mut Vec<String>) -> Vec<Plugin> {
         if leaf.value != Value::Bool(true) {
             continue;
         }
+        if id.ends_with("@skills-dir") {
+            continue;
+        }
         let enabled_by = enabling_source(r, id, leaf);
         let enabled_in = r.paths.display(&r.loaded.sources[enabled_by].path);
         let root = installed
             .as_ref()
             .and_then(|v| install_path(v, id, &r.paths.project));
+        let (name, market) = id.split_once('@').unwrap_or((id, ""));
+        let declared = marketplaces.iter().find(|m| m.name == market);
         match root {
+            None if declared.is_some() => {
+                let m = declared.unwrap();
+                if let Some(plugin) = from_marketplace(r, m, name, id, enabled_by, notes) {
+                    out.push(plugin);
+                }
+            }
             None => notes.push(format!(
                 "Plugin {id} is enabled in {enabled_in} but not installed, so it doesn't load"
             )),
@@ -164,6 +236,305 @@ pub fn enabled(r: &Resolved, notes: &mut Vec<String>) -> Vec<Plugin> {
                 if let Some(plugin) = load(r, id.clone(), source, root, status, notes) {
                     out.push(plugin);
                 }
+            }
+        }
+    }
+    out
+}
+
+/// A plugin of a marketplace the repository declares, when it isn't
+/// installed. Claude Code loads it in place only when the marketplace is a
+/// local path and lists the plugin by relative path; otherwise it doesn't
+/// load until someone installs it.
+fn from_marketplace(
+    r: &Resolved,
+    m: &Marketplace,
+    name: &str,
+    id: &str,
+    enabled_by: SrcId,
+    notes: &mut Vec<String>,
+) -> Option<Plugin> {
+    let declared_in = r.paths.display(&r.loaded.sources[m.declared_in].path);
+    let skip = |why: String, notes: &mut Vec<String>| {
+        notes.push(format!(
+            "Plugin {id} is enabled from marketplace {}, which {declared_in} declares, but {why}",
+            m.name
+        ));
+        None
+    };
+    if let Status::Ignored(why) = m.status {
+        return skip(format!("{why}, so it doesn't load"), notes);
+    }
+    let Some(root) = &m.root else {
+        return skip(
+            format!(
+                "it isn't installed and the marketplace ({}) is not on disk, so it doesn't load at session start and its files are not read",
+                m.describe()
+            ),
+            notes,
+        );
+    };
+    let index_path = root.join(".claude-plugin/marketplace.json");
+    let index = match read_object(&index_path) {
+        Some(Ok(v)) => v,
+        Some(Err(why)) => {
+            return skip(
+                format!("{} is invalid ({why})", r.paths.display(&index_path)),
+                notes,
+            );
+        }
+        None => {
+            return skip(
+                format!("{} doesn't exist", r.paths.display(&index_path)),
+                notes,
+            );
+        }
+    };
+    let entry = index
+        .get("plugins")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|p| p.get("name").and_then(Value::as_str) == Some(name));
+    let Some(entry) = entry else {
+        return skip("the marketplace doesn't list it".into(), notes);
+    };
+    let dir = match entry.get("source") {
+        Some(Value::String(rel)) if rel.starts_with("./") => plugin_path(root, rel),
+        Some(Value::String(bare)) => {
+            let under = index
+                .get("metadata")
+                .and_then(|m| m.get("pluginRoot"))
+                .and_then(Value::as_str)
+                .unwrap_or("./");
+            plugin_path(root, under).and_then(|base| plugin_path(&base, &format!("./{bare}")))
+        }
+        _ => {
+            return skip(
+                "its source is outside the marketplace, which Claude Code doesn't fetch for project settings, so it doesn't load until someone installs it".into(),
+                notes,
+            );
+        }
+    };
+    let Some(dir) = dir.filter(|d| d.is_dir()) else {
+        return skip(
+            "its folder is missing or outside the marketplace".into(),
+            notes,
+        );
+    };
+    const INLINE: &[&str] = &["commands", "agents", "skills", "hooks", "mcpServers"];
+    if INLINE.iter().any(|k| entry.get(*k).is_some()) {
+        notes.push(format!(
+            "Plugin {id}: components its marketplace entry declares are not read"
+        ));
+    }
+    let from_repo = dir.starts_with(r.paths.repo_root());
+    let source = PluginSource::RepoMarketplace {
+        enabled_by,
+        marketplace: m.name.clone(),
+        from_repo,
+    };
+    load(r, id.to_string(), source, dir, m.status, notes)
+}
+
+/// Marketplaces the project and local settings files declare. When both
+/// declare a name, the local file's entry is used.
+pub fn repo_marketplaces(r: &Resolved) -> Vec<Marketplace> {
+    let mut out: Vec<Marketplace> = Vec::new();
+    for (src, source, doc) in r.loaded.of_kind(Kind::Settings) {
+        if !source.scope.is_repo() {
+            continue;
+        }
+        let Some(Value::Object(entries)) = doc.get("extraKnownMarketplaces") else {
+            continue;
+        };
+        // The folder holding `.claude/`.
+        let folder = source
+            .path
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(&r.paths.project);
+        for (name, entry) in entries {
+            let Some(market @ Value::Object(_)) = entry.get("source") else {
+                continue;
+            };
+            // Policy lists absolute paths, so match a local source by the
+            // path it resolves to.
+            let mut resolved = market.clone();
+            if let Some(path) = market.get("path").and_then(Value::as_str) {
+                resolved["path"] = Value::from(folder.join(path).to_string_lossy().into_owned());
+            }
+            let status = if let Some(why) = marketplace_blocked(r, &resolved) {
+                Status::Ignored(why)
+            } else if r.trusted_folder(folder) {
+                Status::Active
+            } else {
+                Status::AfterTrust
+            };
+            let local = |key: &str| {
+                let path = Path::new(market.get(key)?.as_str()?);
+                // Unverified: assumes a relative path resolves against the
+                // folder holding `.claude/`.
+                Some(folder.join(path))
+            };
+            let root = match market.get("source").and_then(Value::as_str) {
+                Some("directory") => local("path"),
+                Some("file") => {
+                    local("path").and_then(|f| Some(f.parent()?.parent()?.to_path_buf()))
+                }
+                _ => None,
+            };
+            let m = Marketplace {
+                name: name.clone(),
+                declared_in: src,
+                source: market.clone(),
+                status,
+                root,
+            };
+            match out.iter_mut().find(|o| o.name == *name) {
+                Some(o) if source.scope == Scope::Local => *o = m,
+                Some(_) => {}
+                None => out.push(m),
+            }
+        }
+    }
+    out
+}
+
+/// Entries of a managed marketplace list, and whether any managed file sets
+/// it.
+fn managed_list(r: &Resolved, key: &str) -> Option<Vec<Value>> {
+    let mut set = false;
+    let mut out = Vec::new();
+    for (_, source, doc) in r.loaded.of_kind(Kind::Settings) {
+        if source.scope != Scope::Managed {
+            continue;
+        }
+        if let Some(Value::Array(list)) = doc.get(key) {
+            set = true;
+            out.extend(list.iter().cloned());
+        }
+    }
+    set.then_some(out)
+}
+
+/// Whether a policy entry names this source. Pattern entries (`hostPattern`,
+/// `pathPattern`) are regular expressions and are not evaluated.
+fn same_source(policy: &Value, source: &Value) -> bool {
+    let field = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let kind = field(policy, "source");
+    if kind != field(source, "source") {
+        return false;
+    }
+    let path_matches = match (field(policy, "path"), field(source, "path")) {
+        (None, _) => true,
+        (Some(p), Some(s)) => Path::new(&p) == Path::new(&s),
+        (Some(_), None) => false,
+    };
+    path_matches
+        && ["repo", "url", "ref"]
+            .iter()
+            .all(|k| field(policy, k).is_none() || field(policy, k) == field(source, k))
+}
+
+fn is_pattern(policy: &Value) -> bool {
+    matches!(
+        policy.get("source").and_then(Value::as_str),
+        Some("hostPattern" | "pathPattern")
+    )
+}
+
+/// Why managed `blockedMarketplaces` or `strictKnownMarketplaces` blocks
+/// this marketplace source, if it does.
+fn marketplace_blocked(r: &Resolved, source: &Value) -> Option<&'static str> {
+    if let Some(blocked) = managed_list(r, "blockedMarketplaces") {
+        if blocked.iter().any(|p| same_source(p, source)) {
+            return Some("managed blockedMarketplaces blocks this marketplace");
+        }
+    }
+    let allowed = managed_list(r, "strictKnownMarketplaces")?;
+    // Unverified: a pattern entry might allow this source; without evaluating
+    // it, the marketplace is treated as allowed.
+    if allowed
+        .iter()
+        .any(|p| same_source(p, source) || is_pattern(p))
+    {
+        return None;
+    }
+    Some("managed strictKnownMarketplaces doesn't allow this marketplace")
+}
+
+/// Plugin folders under `~/.claude/skills/` and the project's
+/// `.claude/skills/`. Only the working directory's folder counts: parent
+/// folders are not searched for plugins.
+fn skills_dir(r: &Resolved, notes: &mut Vec<String>) -> Vec<Plugin> {
+    let user = r.paths.config_dir.join("skills");
+    let project = r.paths.project.join(".claude/skills");
+    let mut dirs = vec![(Scope::User, user.clone())];
+    if project != user {
+        dirs.push((Scope::Project, project));
+    }
+    let skills_dir = serde_json::json!({"source": "skills-dir"});
+    let blocked = if managed_list(r, "blockedMarketplaces")
+        .is_some_and(|l| l.iter().any(|p| same_source(p, &skills_dir)))
+    {
+        Some("managed blockedMarketplaces blocks skills-directory plugins")
+    } else if managed_list(r, "strictKnownMarketplaces")
+        .is_some_and(|l| !l.iter().any(|p| same_source(p, &skills_dir)))
+    {
+        Some("managed strictKnownMarketplaces doesn't allow skills-directory plugins")
+    } else {
+        None
+    };
+
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (scope, dir) in dirs {
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join(".claude-plugin/plugin.json").is_file())
+            .collect();
+        folders.sort();
+        for root in folders {
+            let manifest = read_object(&root.join(".claude-plugin/plugin.json"));
+            let name = match &manifest {
+                Some(Ok(m)) => m.get("name").and_then(Value::as_str).map(str::to_string),
+                _ => None,
+            }
+            .unwrap_or_else(|| {
+                root.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into()
+            });
+            let id = format!("{name}@skills-dir");
+            // Unverified: assumes the user folder wins a name clash, as user
+            // skills do, and that enabledPlugins can turn one off.
+            if !seen.insert(id.clone()) {
+                notes.push(format!(
+                    "Plugin {id} in {} is skipped: a plugin with that name is already loaded",
+                    r.paths.display(&root)
+                ));
+                continue;
+            }
+            let off = r
+                .settings
+                .leaf(&format!("enabledPlugins.{id}"))
+                .is_some_and(|l| l.value == Value::Bool(false));
+            let status = match (blocked, off) {
+                (Some(why), _) => Status::Ignored(why),
+                (None, true) => Status::Ignored("turned off in enabledPlugins"),
+                (None, false) if scope.is_repo() && !r.trusted_folder(&r.paths.project) => {
+                    Status::AfterTrust
+                }
+                _ => Status::Active,
+            };
+            let source = PluginSource::SkillsDir { scope };
+            if let Some(plugin) = load(r, id, source, root, status, notes) {
+                out.push(plugin);
             }
         }
     }
@@ -470,6 +841,26 @@ mod tests {
             [("a", "mcpServers.a"), ("b", "b"), ("c", "mcpServers.c")]
         );
         assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn policy_matches_local_paths_by_location() {
+        let policy = json!({"source": "directory", "path": "/work/repo"});
+        let source = json!({"source": "directory", "path": "/work/repo/./"});
+        assert!(same_source(&policy, &source));
+        assert!(!same_source(
+            &policy,
+            &json!({"source": "directory", "path": "/work/other"})
+        ));
+        assert!(!same_source(
+            &policy,
+            &json!({"source": "file", "path": "/work/repo"})
+        ));
+        let pinned = json!({"source": "github", "repo": "a/b", "ref": "v2"});
+        assert!(!same_source(
+            &pinned,
+            &json!({"source": "github", "repo": "a/b"})
+        ));
     }
 
     #[test]

@@ -38,3 +38,8 @@ fn plugins() {
 fn frontmatter() {
     insta::assert_snapshot!(show("frontmatter"));
 }
+
+#[test]
+fn repo_plugins() {
+    insta::assert_snapshot!(show("repo-plugins"));
+}

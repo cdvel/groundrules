@@ -47,7 +47,7 @@ Plugins
   guard@m   true  user  (4 hooks, 1 MCP server, 1 skill, 1 command, 1 agent)
   off@m     false  user
   quiet@m   true  user  (no hooks, MCP servers, skills, commands or agents)
-  shared@m  true  project  (1 hook, 1 MCP server)
+  shared@m  true  project  (1 hook, 1 MCP server)  (after trust)
   note: Plugin gone@m is enabled in ~/.claude/settings.json but not installed, so it doesn't load
   note: Plugin guard@m: hooks path "../outside.json" in ~/.claude/plugins/cache/m/guard/1.0.0/.claude-plugin/plugin.json is outside the plugin, so it isn't read
 

@@ -9,6 +9,7 @@ use super::frontmatter::DefKind;
 use super::hooks::{Hook, Origin};
 use super::load::{Kind, Scope};
 use super::mcp::{McpServer, McpStatus};
+use super::plugins::{Plugin, PluginSource};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status, Trust};
 use crate::merge::{Item, Node, SrcId};
 use crate::style::Style;
@@ -398,28 +399,54 @@ fn flatten(r: &Resolved, path: &str, node: &Node, out: &mut Vec<(String, String,
 
 fn plugins(r: &Resolved, out: &mut Out) {
     heading(out, "Plugins");
-    let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") else {
-        let _ = writeln!(out, "  none");
-        for note in &r.plugin_notes {
-            let _ = writeln!(out, "  note: {note}");
+    let mut list: Vec<(String, String, String)> = Vec::new();
+    if let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") {
+        for (name, node) in plugins {
+            if let Node::Scalar(leaf) = node {
+                if r.plugins.iter().any(|p| &p.id == name && is_skills_dir(p)) {
+                    continue;
+                }
+                list.push((
+                    name.clone(),
+                    format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
+                    plugin_contents(r, name),
+                ));
+            }
         }
-        return;
-    };
-    let list: Vec<_> = plugins
-        .iter()
-        .filter_map(|(name, node)| match node {
-            Node::Scalar(leaf) => Some((
-                name.clone(),
-                format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
-                plugin_contents(r, name),
-            )),
-            _ => None,
-        })
-        .collect();
+    }
+    for p in r.plugins.iter().filter(|p| is_skills_dir(p)) {
+        list.push((
+            p.id.clone(),
+            format!("folder  {}", p.scope(r).name()),
+            plugin_contents(r, &p.id),
+        ));
+    }
+    if list.is_empty() && r.marketplaces.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
     rows(out, "  ", &list);
+    if !r.marketplaces.is_empty() {
+        let _ = writeln!(out, "  Marketplaces the repository declares");
+        let markets: Vec<_> = r
+            .marketplaces
+            .iter()
+            .map(|m| {
+                (
+                    m.name.clone(),
+                    format!("{}  {}", m.describe(), label(r, m.declared_in)),
+                    status_note(m.status),
+                )
+            })
+            .collect();
+        rows(out, "    ", &markets);
+    }
     for note in &r.plugin_notes {
         let _ = writeln!(out, "  note: {note}");
     }
+}
+
+fn is_skills_dir(p: &Plugin) -> bool {
+    matches!(p.source, PluginSource::SkillsDir { .. })
 }
 
 /// How many hooks an installed, enabled plugin defines.
@@ -453,10 +480,18 @@ fn plugin_contents(r: &Resolved, name: &str) -> String {
     .filter(|&(n, _)| n > 0)
     .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
     .collect();
+    let status = r
+        .plugins
+        .iter()
+        .find(|p| p.id == name)
+        .map_or(String::new(), |p| status_note(p.status));
+    if status.starts_with("  (ignored") {
+        return status;
+    }
     if parts.is_empty() {
-        "  (no hooks, MCP servers, skills, commands or agents)".into()
+        format!("  (no hooks, MCP servers, skills, commands or agents){status}")
     } else {
-        format!("  ({})", parts.join(", "))
+        format!("  ({}){status}", parts.join(", "))
     }
 }
 

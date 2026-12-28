@@ -9,7 +9,7 @@ use super::frontmatter::{self, Definition};
 use super::hooks::{self, Hook};
 use super::load::{Kind, Loaded, Scope, load};
 use super::mcp::{self, McpServer, resolve_mcp};
-use super::plugins::{self, Plugin};
+use super::plugins::{self, Marketplace, Plugin};
 use crate::merge::{Leaf, Node, SrcId};
 
 /// Settings only honored in managed policy.
@@ -20,6 +20,7 @@ const MANAGED_ONLY: &[&str] = &[
     "managedMcpServers",
     "policyHelper",
     "strictKnownMarketplaces",
+    "blockedMarketplaces",
 ];
 
 /// Repo-controlled settings that apply only after the workspace trust dialog.
@@ -93,6 +94,8 @@ pub struct Resolved {
     pub dropped: Vec<Dropped>,
     pub trust: Trust,
     pub mcp: Vec<McpServer>,
+    /// Marketplaces repository settings declare.
+    pub marketplaces: Vec<Marketplace>,
     /// Enabled plugins on disk.
     pub plugins: Vec<Plugin>,
     /// Skills, commands and agents in managed, user and project scope, then
@@ -128,6 +131,7 @@ pub fn resolve(paths: Paths) -> Resolved {
         dropped,
         trust,
         mcp,
+        marketplaces: Vec::new(),
         plugins: Vec::new(),
         defs: Vec::new(),
         hooks: Vec::new(),
@@ -135,7 +139,8 @@ pub fn resolve(paths: Paths) -> Resolved {
         def_notes: Vec::new(),
     };
     let mut notes = Vec::new();
-    r.plugins = plugins::enabled(&r, &mut notes);
+    r.marketplaces = plugins::repo_marketplaces(&r);
+    r.plugins = plugins::enabled(&r, &r.marketplaces, &mut notes);
     let mut def_notes = Vec::new();
     let mut defs = frontmatter::discover(&r.paths, &mut def_notes);
     for plugin in &r.plugins {

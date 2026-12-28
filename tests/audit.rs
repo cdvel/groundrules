@@ -184,3 +184,8 @@ fn plugins_regular() {
 fn frontmatter_regular() {
     insta::assert_snapshot!(audit("frontmatter", Persona::Regular));
 }
+
+#[test]
+fn repo_plugins_regular() {
+    insta::assert_snapshot!(audit("repo-plugins", Persona::Regular));
+}
