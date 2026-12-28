@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::decide::path_context;
 use super::hooks::{Handler, Origin};
-use super::mcp::{McpScope, McpServer, McpStatus};
+use super::mcp::McpStatus;
 use super::permission::{PathContext, PermissionRule, ToolCall};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status};
 use super::shell;
@@ -391,11 +391,16 @@ fn mcp(r: &Resolved, out: &mut Vec<Finding>) {
     }
 
     for s in &r.mcp {
-        let at = |f: Finding| f.at(path(r, s.src), mcp_key(s));
+        let at = |f: Finding| f.at(&s.path, s.key.clone());
+        let note = if s.status == McpStatus::AfterTrust {
+            AFTER_TRUST
+        } else {
+            ""
+        };
         for (field, name) in plaintext_secrets(&s.config) {
             out.push(at(Finding::new(
                 &MCP_PLAINTEXT_SECRET,
-                format!("{}: {field}.{name}", s.name),
+                format!("{}: {field}.{name}{note}", s.name),
             )));
         }
         if s.status == McpStatus::Invalid {
@@ -411,24 +416,17 @@ fn mcp(r: &Resolved, out: &mut Vec<Finding>) {
         if let Some(pkg) = unpinned_package(&s.config) {
             out.push(at(Finding::new(
                 &MCP_UNPINNED_PACKAGE,
-                format!("{}: {pkg}", s.name),
+                format!("{}: {pkg}{note}", s.name),
             )));
         }
         if let Some(url) = s.config.get("url").and_then(Value::as_str) {
             if insecure_url(url) {
                 out.push(at(Finding::new(
                     &MCP_INSECURE_HTTP,
-                    format!("{}: {url}", s.name),
+                    format!("{}: {url}{note}", s.name),
                 )));
             }
         }
-    }
-}
-
-fn mcp_key(s: &McpServer) -> String {
-    match s.scope {
-        McpScope::Local => format!("projects.<path>.mcpServers.{}", s.name),
-        _ => format!("mcpServers.{}", s.name),
     }
 }
 
@@ -741,8 +739,8 @@ fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
         // settings enable must already be installed on this machine.
         let repo = match &hook.origin {
             Origin::Settings { src, .. } => r.scope(*src).is_repo(),
-            Origin::Definition { scope, .. } => scope.is_repo(),
-            Origin::Plugin { .. } => false,
+            Origin::Definition { from_repo, .. } => *from_repo,
+            Origin::Plugin { from_repo, .. } => *from_repo,
         };
         if repo {
             out.push(at(Finding::new(

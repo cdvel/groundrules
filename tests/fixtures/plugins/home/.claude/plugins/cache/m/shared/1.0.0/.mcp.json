@@ -1,0 +1,1 @@
+{ "mcpServers": { "tracker": { "type": "http", "url": "http://tracker.internal/mcp" } } }

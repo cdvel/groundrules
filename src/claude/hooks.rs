@@ -62,14 +62,17 @@ pub enum Origin {
     /// group, in ascending precedence; `src` is the one whose copy takes
     /// effect, or the first when none does.
     Settings { srcs: Vec<SrcId>, src: SrcId },
-    /// A hook file of an enabled plugin.
-    Plugin { id: String, enabled_by: SrcId },
+    /// A hook file of an enabled plugin. `from_repo` when the plugin's files
+    /// come from the repository rather than an install on this machine.
+    Plugin { id: String, from_repo: bool },
     /// The frontmatter of a skill, command or agent. Its hooks run only
     /// while it does.
     Definition {
         kind: DefKind,
         name: String,
         scope: Scope,
+        /// Whether the file comes from the repository.
+        from_repo: bool,
     },
 }
 
@@ -114,10 +117,13 @@ pub fn collect(
 
     let display = |p: &Path| r.paths.display(p);
     for plugin in plugins {
-        let status = r.hook_status(r.scope(plugin.enabled_by), true);
+        if matches!(plugin.status, Status::Ignored(_)) {
+            continue;
+        }
+        let status = plugin.status.and(r.hook_status(plugin.scope(r), true));
         let origin = Origin::Plugin {
             id: plugin.id.clone(),
-            enabled_by: plugin.enabled_by,
+            from_repo: plugin.from_repo(),
         };
         for file in plugins::hook_files(plugin, &display, notes) {
             let Value::Object(events) = &file.events else {
@@ -140,6 +146,7 @@ pub fn collect(
             kind: def.kind,
             name: def.name.clone(),
             scope: def.scope,
+            from_repo: def.from_repo(),
         };
         for (event, groups) in events {
             // Claude Code turns an agent's Stop hook into SubagentStop.

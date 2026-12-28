@@ -4,7 +4,7 @@
 
 **Reports what a coding agent's configuration lets it do without asking, and the file that allows it.**
 
-Rust 1.85+ · Linux and macOS · MIT license · supports Claude Code; Codex and Cursor not yet; only hooks are read from plugins
+Rust 1.85+ · Linux and macOS · MIT license · supports Claude Code; Codex and Cursor not yet
 
 [![CI](https://github.com/cdvel/harness-blast-radius/actions/workflows/ci.yml/badge.svg)](https://github.com/cdvel/harness-blast-radius/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/cdvel/harness-blast-radius)](https://github.com/cdvel/harness-blast-radius/releases/latest)
 
@@ -152,7 +152,7 @@ Inputs and behavior: [`docs/github-action.md`](docs/github-action.md).
 
 ## Tests
 
-65 tests: 32 unit tests and 33 integration tests that run the commands over fixture trees standing in for a machine. Output is checked against snapshots in [`tests/snapshots`](tests/snapshots). CI runs them on Linux and macOS with stable Rust and 1.85.
+66 tests: 33 unit tests and 33 integration tests that run the commands over fixture trees standing in for a machine. Output is checked against snapshots in [`tests/snapshots`](tests/snapshots). CI runs them on Linux and macOS with stable Rust and 1.85.
 
 ## License
 

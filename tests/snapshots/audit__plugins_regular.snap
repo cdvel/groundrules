@@ -17,4 +17,19 @@ medium  hook-unpinned-package  SessionStart * (plugin shared@m): shared-tool (ap
         Hook runs the latest published package each time it fires, so a compromised release runs without review
         fix: Pin an exact version, e.g. npx -y pkg@1.2.3 or uvx pkg==1.2.3
 
-3 findings, 1 high, 2 medium (1 hidden, --persona auditor shows all)
+medium  interpreter-allow  skill guard:review: Bash(curl *)
+        at ~/.claude/plugins/cache/m/guard/1.0.0/skills/review/SKILL.md  allowed-tools
+        Allow rule approves a program that can run arbitrary code or reach the network, which makes other rules easy to bypass
+        fix: Allow specific scripts or subcommands instead of the interpreter or tool itself
+
+medium  mcp-insecure-http  plugin:shared:tracker: http://tracker.internal/mcp (applies after workspace trust)
+        at ~/.claude/plugins/cache/m/shared/1.0.0/.mcp.json  mcpServers.tracker
+        Remote MCP server uses plain http, so requests and tokens travel unencrypted
+        fix: Use an https URL
+
+medium  mcp-unpinned-package  plugin:guard:guard: guard-mcp
+        at ~/.claude/plugins/cache/m/guard/1.0.0/.mcp.json  guard
+        MCP server runs the latest published package on every start, so a compromised release runs without review
+        fix: Pin an exact version, e.g. npx -y pkg@1.2.3 or uvx pkg==1.2.3
+
+6 findings, 1 high, 5 medium (1 hidden, --persona auditor shows all)

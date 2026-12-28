@@ -5,6 +5,7 @@ use std::fmt::{self, Write};
 
 use serde_json::Value;
 
+use super::frontmatter::DefKind;
 use super::hooks::{Hook, Origin};
 use super::load::{Kind, Scope};
 use super::mcp::{McpServer, McpStatus};
@@ -227,7 +228,9 @@ fn hooks(r: &Resolved, out: &mut Out) {
                 let from = match &h.origin {
                     Origin::Settings { srcs, .. } => labels(r, srcs),
                     Origin::Plugin { id, .. } => format!("plugin {id}"),
-                    Origin::Definition { kind, name, scope } => {
+                    Origin::Definition {
+                        kind, name, scope, ..
+                    } => {
                         format!("{} {name} ({})", kind.name(), scope.name())
                     }
                 };
@@ -302,6 +305,7 @@ fn mcp_note(s: &McpServer) -> String {
         McpStatus::Pending => {
             "  (not approved: prompts interactively, loads without a prompt in -p and SDK runs)"
         }
+        McpStatus::AfterTrust => "  (after trust)",
         McpStatus::Disabled => "  (disabled)",
         McpStatus::Blocked => "  (blocked: managed-mcp.json is exclusive)",
         McpStatus::Invalid => "  (skipped: url without type is read as stdio and skipped)",
@@ -393,7 +397,7 @@ fn flatten(r: &Resolved, path: &str, node: &Node, out: &mut Vec<(String, String,
 }
 
 fn plugins(r: &Resolved, out: &mut Out) {
-    heading(out, "Plugins (only their hooks are read)");
+    heading(out, "Plugins");
     let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") else {
         let _ = writeln!(out, "  none");
         for note in &r.plugin_notes {
@@ -407,7 +411,7 @@ fn plugins(r: &Resolved, out: &mut Out) {
             Node::Scalar(leaf) => Some((
                 name.clone(),
                 format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
-                plugin_hooks(r, name),
+                plugin_contents(r, name),
             )),
             _ => None,
         })
@@ -419,27 +423,45 @@ fn plugins(r: &Resolved, out: &mut Out) {
 }
 
 /// How many hooks an installed, enabled plugin defines.
-fn plugin_hooks(r: &Resolved, name: &str) -> String {
+/// What the plugin ships, counted: hooks, MCP servers, skills, commands and
+/// agents.
+fn plugin_contents(r: &Resolved, name: &str) -> String {
     if !r.plugins.iter().any(|p| p.id == name) {
         return String::new();
     }
-    let count = r
+    let ours = |p: &Option<String>| p.as_deref() == Some(name);
+    let hooks = r
         .hooks
         .iter()
         .filter(|h| matches!(&h.origin, Origin::Plugin { id, .. } if id == name))
         .count();
-    match count {
-        0 => "  (no hooks)".into(),
-        1 => "  (1 hook)".into(),
-        n => format!("  ({n} hooks)"),
+    let servers = r.mcp.iter().filter(|s| ours(&s.plugin)).count();
+    let defs = |kind| {
+        r.defs
+            .iter()
+            .filter(|d| d.kind == kind && d.plugin.as_ref().is_some_and(|p| p.id == name))
+            .count()
+    };
+    let parts: Vec<String> = [
+        (hooks, "hook"),
+        (servers, "MCP server"),
+        (defs(DefKind::Skill), "skill"),
+        (defs(DefKind::Command), "command"),
+        (defs(DefKind::Agent), "agent"),
+    ]
+    .into_iter()
+    .filter(|&(n, _)| n > 0)
+    .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+    .collect();
+    if parts.is_empty() {
+        "  (no hooks, MCP servers, skills, commands or agents)".into()
+    } else {
+        format!("  ({})", parts.join(", "))
     }
 }
 
 fn definitions(r: &Resolved, out: &mut Out) {
-    heading(
-        out,
-        "Skills, commands and agents (plugin ones are not read)",
-    );
+    heading(out, "Skills, commands and agents");
     let mut quiet = 0;
     for def in &r.defs {
         let grants = def.allowed_tools();
@@ -480,7 +502,12 @@ fn definitions(r: &Resolved, out: &mut Out) {
             let _ = writeln!(out, "    tools: {}", tools.join(", "));
         }
         if let Some(mode) = mode {
-            let _ = writeln!(out, "    permissionMode: {mode}");
+            let ignored = if def.plugin.is_some() {
+                "  (ignored: plugin agents can't set it)"
+            } else {
+                ""
+            };
+            let _ = writeln!(out, "    permissionMode: {mode}{ignored}");
         }
         if hooks > 0 {
             let s = if hooks == 1 { "" } else { "s" };

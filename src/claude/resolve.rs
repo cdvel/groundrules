@@ -8,7 +8,7 @@ use super::Paths;
 use super::frontmatter::{self, Definition};
 use super::hooks::{self, Hook};
 use super::load::{Kind, Loaded, Scope, load};
-use super::mcp::{McpServer, resolve_mcp};
+use super::mcp::{self, McpServer, resolve_mcp};
 use super::plugins::{self, Plugin};
 use crate::merge::{Leaf, Node, SrcId};
 
@@ -72,6 +72,18 @@ pub enum Status {
     Ignored(&'static str),
 }
 
+impl Status {
+    /// Both must hold: ignored wins over waiting for trust, which wins over
+    /// active.
+    pub fn and(self, other: Status) -> Status {
+        match (self, other) {
+            (Status::Ignored(why), _) | (_, Status::Ignored(why)) => Status::Ignored(why),
+            (Status::AfterTrust, _) | (_, Status::AfterTrust) => Status::AfterTrust,
+            _ => Status::Active,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Resolved {
     pub paths: Paths,
@@ -81,9 +93,10 @@ pub struct Resolved {
     pub dropped: Vec<Dropped>,
     pub trust: Trust,
     pub mcp: Vec<McpServer>,
-    /// Enabled plugins installed on disk.
+    /// Enabled plugins on disk.
     pub plugins: Vec<Plugin>,
-    /// Skills, commands and agents in managed, user and project scope.
+    /// Skills, commands and agents in managed, user and project scope, then
+    /// those of each plugin.
     pub defs: Vec<Definition>,
     /// Hooks from settings files, enabled plugins, and skill and agent
     /// frontmatter.
@@ -123,7 +136,15 @@ pub fn resolve(paths: Paths) -> Resolved {
     };
     let mut notes = Vec::new();
     r.plugins = plugins::enabled(&r, &mut notes);
-    r.defs = frontmatter::discover(&r.paths, &mut r.def_notes);
+    let mut def_notes = Vec::new();
+    let mut defs = frontmatter::discover(&r.paths, &mut def_notes);
+    for plugin in &r.plugins {
+        defs.extend(frontmatter::plugin_definitions(&r, plugin, &mut notes));
+    }
+    r.defs = defs;
+    r.def_notes = def_notes;
+    let servers = mcp::plugin_servers(&r, &r.plugins, &mut notes);
+    r.mcp.extend(servers);
     r.hooks = hooks::collect(&r, &r.plugins, &r.defs, &mut notes);
     r.plugin_notes = notes;
     r
