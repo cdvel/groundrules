@@ -10,7 +10,8 @@ Sources
   local    ./.claude/settings.local.json
   state    ~/.claude.json
 
-Workspace trust: not accepted: repo allow rules, env and hooks wait for the trust dialog
+Workspace trust: not accepted: repo allow rules, env, hooks and helper commands wait for the trust dialog
+  -p and SDK runs skip the dialog: repo hooks, env, helper commands and .mcp.json servers apply at once, and repo allow rules never apply
 
 Permissions
   mode: acceptEdits  user

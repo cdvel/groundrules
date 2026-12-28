@@ -1,6 +1,6 @@
 //! Resolve loaded files into the effective Claude Code configuration.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -9,6 +9,7 @@ use super::frontmatter::{self, Definition};
 use super::hooks::{self, Hook};
 use super::load::{Kind, Loaded, Scope, load};
 use super::mcp::{self, McpServer, resolve_mcp};
+use super::paths;
 use super::plugins::{self, Marketplace, Plugin};
 use crate::merge::{Leaf, Node, SrcId};
 
@@ -23,14 +24,18 @@ const MANAGED_ONLY: &[&str] = &[
     "blockedMarketplaces",
 ];
 
-/// Repo-controlled settings that apply only after the workspace trust dialog.
-/// Deny and ask rules apply immediately.
-const AFTER_TRUST: &[&str] = &[
+/// Repo-controlled settings that wait for the trust dialog, but apply when
+/// only a folder above is trusted, and in `-p` and SDK runs without any
+/// trust. Command settings (`COMMAND_SETTINGS`) belong here too.
+const AFTER_TRUST: &[&str] = &["env", "hooks"];
+
+/// Repo-controlled settings that apply only once the folder itself is
+/// trusted: trust of a folder above doesn't count, and `-p` and SDK runs
+/// never apply them. Deny and ask rules apply immediately.
+const AFTER_FOLDER_TRUST: &[&str] = &[
     "permissions.allow",
     "permissions.additionalDirectories",
     "extraKnownMarketplaces",
-    "env",
-    "hooks",
 ];
 
 /// Settings that run a command or script.
@@ -49,7 +54,13 @@ pub const COMMAND_SETTINGS: &[&str] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trust {
+    /// The folder itself is trusted: the repository root, or the start
+    /// folder.
     Accepted,
+    /// Only a folder covering it is trusted: outside a repository, a folder
+    /// above the start folder; inside one, a folder between the start folder
+    /// and the repository root. Trust above a repository root doesn't count.
+    Parent,
     NotAccepted,
     /// No entry for this project in `~/.claude.json`.
     Unknown,
@@ -196,19 +207,51 @@ impl Resolved {
         }
         // Unverified for plugins: assumes hooks of a plugin that only repo
         // settings enable wait for trust, as the plugin's other parts do.
-        if scope.is_repo() && self.trust != Trust::Accepted {
-            return Status::AfterTrust;
-        }
-        Status::Active
+        self.repo_status(scope, false)
     }
 
     /// Whether the trust dialog was accepted for `dir` itself, not only for
-    /// a folder above it.
+    /// a folder above it: for its repository root, or for `dir`.
     pub fn trusted_folder(&self, dir: &Path) -> bool {
-        projects(&self.loaded)
-            .and_then(|p| p.get(dir.to_str()?))
-            .and_then(|e| e.get("hasTrustDialogAccepted"))
-            == Some(&Value::Bool(true))
+        let accepted = |d: &Path| {
+            projects(&self.loaded)
+                .and_then(|p| p.get(d.to_str()?))
+                .and_then(|e| e.get("hasTrustDialogAccepted"))
+                == Some(&Value::Bool(true))
+        };
+        paths::trust_root(dir).is_some_and(|root| accepted(&root)) || accepted(dir)
+    }
+
+    /// Whether a value from `scope` applies under workspace trust.
+    /// `folder_trust` for values that need the folder itself trusted.
+    pub fn repo_status(&self, scope: Scope, folder_trust: bool) -> Status {
+        if !scope.is_repo() || (scope == Scope::Local && self.local_file_trusted()) {
+            return Status::Active;
+        }
+        match self.trust {
+            Trust::Accepted => Status::Active,
+            Trust::Parent if !folder_trust => Status::Active,
+            _ => Status::AfterTrust,
+        }
+    }
+
+    /// Whether `.claude/settings.local.json` counts as the user's own file
+    /// before the folder itself is trusted. In the configuration home it
+    /// does. Elsewhere Claude Code first checks with git that the file is
+    /// untracked and `.claude` isn't a symlink, which it does once a folder
+    /// above is trusted.
+    fn local_file_trusted(&self) -> bool {
+        let root = self.paths.local_settings_root();
+        if root == self.paths.home || root.join(".claude") == self.paths.config_dir {
+            return true;
+        }
+        let symlink = root
+            .join(".claude")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_symlink());
+        // Unverified inside a repository: assumes git doesn't track the file,
+        // which this tool doesn't check because it doesn't run git.
+        self.trust == Trust::Parent && !symlink
     }
 
     /// Status of a value under `key` (dotted path) contributed by `src`.
@@ -223,11 +266,13 @@ impl Resolved {
         {
             return Status::Ignored("managed policy allows managed permission rules only");
         }
-        if scope.is_repo()
-            && self.trust != Trust::Accepted
-            && AFTER_TRUST.iter().any(|k| key.starts_with(k))
+        if AFTER_FOLDER_TRUST.iter().any(|k| key.starts_with(k)) {
+            return self.repo_status(scope, true);
+        }
+        if AFTER_TRUST.iter().any(|k| key.starts_with(k))
+            || COMMAND_SETTINGS.iter().any(|k| key == *k)
         {
-            return Status::AfterTrust;
+            return self.repo_status(scope, false);
         }
         Status::Active
     }
@@ -307,18 +352,38 @@ fn projects(loaded: &Loaded) -> Option<&Value> {
 
 /// Trust accepted for the project or any parent directory.
 ///
-/// Unverified: assumes trusting a folder also trusts its subfolders.
+/// Trust of the start folder. Inside a repository, trust is keyed on the
+/// repository root; an entry for a folder between the start folder and the
+/// root also counts, and trust above the root doesn't reach into it. Outside
+/// a repository, trust of any folder above covers the start folder.
+///
+/// Checked with Claude Code 2.1.358, whose `claude mcp list` health-checks
+/// servers only in trusted folders. Unverified: assumes an entry for a folder
+/// between the start folder and the repository root counts as trust of a
+/// folder above, not of the folder itself.
 fn trust_state(paths: &Paths, loaded: &Loaded) -> Trust {
     let Some(projects) = projects(loaded) else {
         return Trust::Unknown;
     };
-    let mut seen = false;
-    for dir in paths.project.ancestors() {
-        match dir
-            .to_str()
+    let entry = |dir: &Path| {
+        dir.to_str()
             .and_then(|d| projects.get(d)?.get("hasTrustDialogAccepted"))
-        {
-            Some(Value::Bool(true)) => return Trust::Accepted,
+    };
+    let root = paths::trust_root(&paths.project);
+    let own: Vec<&Path> = root
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([paths.project.as_path()])
+        .collect();
+    if own.iter().any(|d| entry(d) == Some(&Value::Bool(true))) {
+        return Trust::Accepted;
+    }
+    let mut seen = own.iter().any(|d| entry(d).is_some());
+    let git_root = root.as_ref().map(|_| paths.repo_root());
+    for dir in paths.project.ancestors().skip(1) {
+        let inside = git_root.as_ref().is_none_or(|r| dir.starts_with(r));
+        match entry(dir) {
+            Some(Value::Bool(true)) if inside => return Trust::Parent,
             Some(_) => seen = true,
             None => {}
         }

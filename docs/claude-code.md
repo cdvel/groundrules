@@ -8,7 +8,7 @@
 - User: `~/.claude/settings.json` (or `CLAUDE_CONFIG_DIR`)
 - Project: `.claude/settings.json`
 - Local: `.claude/settings.local.json` at the git root
-- `~/.claude.json`: user and local MCP servers, and per-folder workspace trust
+- `~/.claude.json` (or `.claude.json` in `CLAUDE_CONFIG_DIR`): user and local MCP servers, and per-folder workspace trust
 - `.mcp.json`: project MCP servers
 - Plugins: each plugin turned on in `enabledPlugins` and recorded in `installed_plugins.json` under `~/.claude/plugins` (or `CLAUDE_CODE_PLUGIN_CACHE_DIR`). Read from each: hooks (`hooks/hooks.json`, then the manifest's `hooks` entries), MCP servers (`.mcp.json`, then the manifest's `mcpServers` entries; bundles are not read), and skills, commands and agents (`skills/` plus manifest paths; manifest `commands` and `agents` paths, else `commands/` and `agents/`). LSP servers, monitors, output styles and themes are not read. A plugin that only project or local settings enable waits for workspace trust (unverified)
 - Plugins a repository provides, which load only after trust in the folder itself (trust in a parent folder doesn't count):
@@ -28,7 +28,16 @@ Files must be strict JSON. A file with comments or a trailing comma is not loade
 
 ## Workspace trust
 
-Repository allow rules, env, hooks and similar settings apply only after the trust dialog, recorded in `~/.claude.json`. Trust of a parent folder is treated as covering its subfolders (unverified).
+Repository settings wait for the trust dialog, recorded per folder in `~/.claude.json`. Inside a git repository, trust is keyed on the repository root (the main checkout's root for a worktree) and covers the whole repository; trust of a folder above the repository root doesn't count. Outside a repository, trust of a folder covers its subfolders. Checked with Claude Code 2.1.358.
+
+When only a folder above is trusted, part of the repository's settings applies and part waits for trust in the folder itself:
+
+- Apply: hooks in settings files, `env`, helper commands such as `apiKeyHelper` and `statusLine`, and a project skill's hooks and `allowed-tools`.
+- Wait: `permissions.allow`, `permissions.additionalDirectories`, `extraKnownMarketplaces`, hooks in project agents' frontmatter, and project skills-directory plugins.
+
+`-p` and SDK runs never show the dialog. The first group applies at once and `.mcp.json` servers connect without approval; the second group never applies.
+
+`.claude/settings.local.json` is the user's own file and applies without the dialog, once Claude Code has checked with git that it isn't tracked and `.claude` isn't a symlink. Git runs only in a trusted folder, so before any trust the file waits like the project file. Outside a repository, the file applies under trust of a folder above unless `.claude` is a symlink; inside one, the tool doesn't run git and assumes the file is untracked (unverified).
 
 ## Hooks
 
@@ -49,7 +58,7 @@ Hooks come from every settings scope and from enabled plugins. `disableAllHooks`
 - **Read and Edit:** gitignore-style patterns. `//path` is absolute, `~/path` is home-relative, `/path` is relative to the settings file's project, and other paths are relative to the working directory. A pattern without a slash matches at any depth.
 - **WebFetch:** `domain:example.com` matches that host only, `domain:*.example.com` matches subdomains but not the apex, `domain:*` matches any host.
 - **MCP:** `mcp__server` and `mcp__server__*` match every tool of a server, `mcp__server__tool` matches one tool, other globs match by wildcard.
-- **Skill grants:** `allowed-tools` in a skill or command approves its entries while that skill runs, and `audit` judges them as allow rules. A project skill's grants wait for workspace trust (also treated as applying to a parent folder's trust; `-p` sessions use them without a trust dialog). `allowManagedPermissionRulesOnly` ignores the grants of user and project skills. An agent's `tools` field only narrows what the agent can use, so it is shown but not judged.
+- **Skill grants:** `allowed-tools` in a skill or command approves its entries while that skill runs, and `audit` judges them as allow rules. A project skill's grants wait for workspace trust, apply when only a folder above is trusted, and apply at once in `-p` sessions. `allowManagedPermissionRulesOnly` ignores the grants of user and project skills. An agent's `tools` field only narrows what the agent can use, so it is shown but not judged.
 
 ## MCP servers
 

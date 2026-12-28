@@ -150,15 +150,24 @@ fn sources(r: &Resolved, out: &mut Out) {
 fn trust(r: &Resolved, out: &mut Out) {
     let line = match r.trust {
         Trust::Accepted => "accepted",
+        Trust::Parent => {
+            "only a folder above is trusted: repo hooks, env and helper commands apply; repo allow rules, additional directories, agent hooks and repo plugins wait for this folder to be trusted"
+        }
         Trust::NotAccepted => {
-            "not accepted: repo allow rules, env and hooks wait for the trust dialog"
+            "not accepted: repo allow rules, env, hooks and helper commands wait for the trust dialog"
         }
         Trust::Unknown => {
-            "unknown (no entry in ~/.claude.json): repo allow rules, env and hooks wait for the trust dialog"
+            "unknown (no entry in ~/.claude.json): repo allow rules, env, hooks and helper commands wait for the trust dialog"
         }
     };
     let title = out.style.bold("Workspace trust:");
     let _ = writeln!(out, "\n{title} {line}");
+    if r.trust != Trust::Accepted {
+        let _ = writeln!(
+            out,
+            "  -p and SDK runs skip the dialog: repo hooks, env, helper commands and .mcp.json servers apply at once, and repo allow rules never apply"
+        );
+    }
 }
 
 fn permissions(r: &Resolved, out: &mut Out) {
@@ -326,7 +335,7 @@ fn commands(r: &Resolved, out: &mut Out) {
             list.push((
                 key.to_string(),
                 format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
-                String::new(),
+                status_note(r.status(leaf.src, key)),
             ));
         }
     }

@@ -8,7 +8,8 @@ Sources
   user     ~/.claude/settings.json
   project  ./.claude/settings.json
 
-Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env and hooks wait for the trust dialog
+Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env, hooks and helper commands wait for the trust dialog
+  -p and SDK runs skip the dialog: repo hooks, env, helper commands and .mcp.json servers apply at once, and repo allow rules never apply
 
 Permissions
   mode: default (not set)
