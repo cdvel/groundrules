@@ -44,6 +44,10 @@ fn permission_decisions() {
             "WebFetch(https://example.com)",
             "mcp__github__create_issue",
             "mcp__github__delete_repo",
+            "FOO=bar rm -rf /tmp/x",
+            "NODE_ENV=test git status",
+            "CI=1 git status",
+            "xargs git status",
         ]
     ));
 }
