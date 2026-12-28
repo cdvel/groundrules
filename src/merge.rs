@@ -38,6 +38,13 @@ impl Node {
         Node::Object(BTreeMap::new())
     }
 
+    /// Drop a top-level key, so the next document's value replaces it whole.
+    pub fn remove(&mut self, key: &str) {
+        if let Node::Object(m) = self {
+            m.remove(key);
+        }
+    }
+
     pub fn from_value(v: &Value, src: SrcId) -> Self {
         match v {
             Value::Object(m) => Node::Object(
@@ -165,5 +172,14 @@ mod tests {
         let items = n.items("p.allow");
         assert_eq!(items.len(), 3);
         assert_eq!(items[1].srcs, vec![0, 1]);
+    }
+
+    #[test]
+    fn removed_key_is_replaced_whole() {
+        let mut n = Node::from_value(&json!({"modelPicker": {"a": 1, "b": 2}}), 0);
+        n.remove("modelPicker");
+        n.merge(&json!({"modelPicker": {"b": 3}}), 1);
+        assert!(n.leaf("modelPicker.a").is_none());
+        assert_eq!(n.leaf("modelPicker.b").unwrap().value, json!(3));
     }
 }

@@ -22,7 +22,7 @@ Command-line flags such as `--settings` and `--dangerously-skip-permissions`, an
 
 ## Merging
 
-Permission lists union across scopes. Other values take the highest-precedence scope: managed, then local, project, user. For a tool call, deny beats ask beats allow.
+Permission lists union across scopes. Objects merge key by key, so `env` takes each variable from the highest-precedence scope that sets it; `modelPicker` is the exception and is taken whole. Other values take the highest-precedence scope: managed, then local, project, user. For a tool call, deny beats ask beats allow.
 
 Files must be strict JSON. A file with comments or a trailing comma is not loaded, and every rule in it is dropped.
 
