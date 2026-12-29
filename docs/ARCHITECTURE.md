@@ -80,7 +80,7 @@ Rust 2024 edition, minimum Rust 1.85 (`Cargo.toml:4-5`); one binary `groundrules
 ```
 +------------+  runs   +----------------------+  reads   +--------------------------------+
 | Developer  |-------->|                      |--------->| Claude Code config files       |
-+------------+         |  groundrules       |          | (managed, user, project, ...)  |
++------------+         |  groundrules         |          | (managed, user, project, ...)  |
                        |  (CLI, src/main.rs)  |          +--------------------------------+
 +------------+  runs   |                      |  writes  +--------------------------------+
 | CI job     |-------->|                      |--------->| stdout: text, JSON, SARIF      |
@@ -104,13 +104,13 @@ The repository builds one deployable unit, the binary. The action wraps it for C
 ```
 +------------------------+  downloads   +--------------------------+
 | action.yml (composite) |------------->| GitHub release archive   |
-| shell steps            |  gh + attest | groundrules-<target>   |
+| shell steps            |  gh + attest | groundrules-<target>     |
 +-----------+------------+              +--------------------------+
             | execs binary, HOME=empty
             v
 +--------------------------------------------------------+
-| groundrules binary                                   |
-| src/main.rs -> library crate groundrules      |
+| groundrules binary                                     |
+| src/main.rs -> library crate groundrules               |
 +----------+------------------------------+--------------+
            | file reads (JSON)            | stdout / exit code
            v                              v
@@ -163,7 +163,7 @@ claude::Paths::detect -----> claude::load::load -----> claude::resolve::resolve
                                                                         v
                                         +----------------------------------------------+
                                         | consumer runner (Linux/macOS, x64/arm64)     |
-                                        | $RUNNER_TEMP/groundrules/<archive>/bin     |
+                                        | $RUNNER_TEMP/groundrules/<archive>/bin       |
                                         +----------------------------------------------+
 ```
 
