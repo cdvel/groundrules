@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cdvel/groundrules@v0.2.0 # pin to the release commit SHA
+      - uses: cdvel/groundrules@v0.3.0 # pin to the release commit SHA
         with:
           baseline: .groundrules-baseline.json
           upload-sarif: "true"

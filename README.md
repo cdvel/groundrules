@@ -141,7 +141,7 @@ Installs the release binary after checking its build attestation, audits the rep
 <summary><b>Example:</b> a workflow</summary>
 
 ```yaml
-- uses: cdvel/groundrules@v0.2.0 # pin to the release commit SHA
+- uses: cdvel/groundrules@v0.3.0 # pin to the release commit SHA
   with:
     baseline: .groundrules-baseline.json
     upload-sarif: "true"
