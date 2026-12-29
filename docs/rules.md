@@ -7,6 +7,7 @@ Each finding has a severity and a confidence. The persona decides which are show
 | `bypass-default-mode` | high | regular | `defaultMode` turns permission prompts off |
 | `broad-shell-allow` | high | regular | An allow rule approves every shell command |
 | `mcp-plaintext-secret` | high | regular | An MCP server config holds a credential in plain text (the name is reported, never the value) |
+| `env-plaintext-secret` | high | regular | A settings `env` block in any scope holds a credential in plain text (the name is reported, never the value) |
 | `hook-pipe-to-shell` | high | regular | A hook downloads code and runs it, e.g. `curl ... \| sh` or `bash -c "$(curl ...)"` |
 | `repo-env-redirect` | high | regular | Repository `env` sends API traffic elsewhere: `ANTHROPIC_BASE_URL` and the other provider endpoints, `HTTPS_PROXY`, `HTTP_PROXY` |
 | `repo-env-tls` | high | regular | Repository `env` changes certificate checks: `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `CLAUDE_CODE_CERT_STORE` |
