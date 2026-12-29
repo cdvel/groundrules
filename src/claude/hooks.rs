@@ -4,6 +4,7 @@
 //! Not yet read: hooks passed with `--settings` or `--agents`, and hooks of
 //! plugin skills and agents.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -49,9 +50,27 @@ impl fmt::Display for Handler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Handler::Command(command) => write!(f, "command: {command}"),
-            Handler::Http(url) => write!(f, "http: {url}"),
+            Handler::Http(url) => write!(f, "http: {}", display_url(url)),
             Handler::Other { kind, text } => write!(f, "{kind}: {text}"),
         }
+    }
+}
+
+/// Hook URLs may carry credentials in userinfo, a query or a fragment.
+pub(super) fn display_url(url: &str) -> String {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    hide_userinfo(url)
+}
+
+/// Replace a `user:pass@` part of a hook or proxy URL.
+pub(super) fn hide_userinfo(value: &str) -> String {
+    let Some((scheme, rest)) = value.split_once("://") else {
+        return value.to_string();
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    match authority.rsplit_once('@') {
+        Some((_, host)) => format!("{scheme}://***@{host}{}", &rest[authority.len()..]),
+        None => value.to_string(),
     }
 }
 
@@ -83,11 +102,20 @@ pub struct Hook {
     /// `*` when the group has no matcher or an empty one.
     pub matcher: String,
     pub handler: Handler,
+    /// Names the HTTP handler may interpolate after applying settings policy.
+    pub allowed_env_vars: Vec<HookEnvVar>,
     pub origin: Origin,
     /// The file that defines it: the settings file of `Origin::Settings::src`,
     /// the plugin's hook file or manifest, or the skill or agent file.
     pub path: PathBuf,
     pub status: Status,
+}
+
+/// An entry in an HTTP handler's `allowedEnvVars` and its original location.
+#[derive(Debug, Clone)]
+pub struct HookEnvVar {
+    pub name: String,
+    pub key: String,
 }
 
 /// Every hook handler: settings groups first, by event, then each plugin's,
@@ -110,7 +138,15 @@ pub fn collect(
                     src,
                 };
                 let path = &r.loaded.sources[src].path;
-                add_group(&mut out, event, &group.value, &origin, path, status);
+                // The merged group index can differ from the one in this file.
+                let Some(i) = r.loaded.docs[src]["hooks"][event]
+                    .as_array()
+                    .and_then(|list| list.iter().position(|v| v == &group.value))
+                else {
+                    continue;
+                };
+                let key = format!("hooks.{event}.{i}");
+                add_group(&mut out, event, &group.value, &key, &origin, path, status);
             }
         }
     }
@@ -130,8 +166,9 @@ pub fn collect(
                 continue;
             };
             for (event, groups) in events {
-                for group in groups.as_array().into_iter().flatten() {
-                    add_group(&mut out, event, group, &origin, &file.path, status);
+                for (i, group) in groups.as_array().into_iter().flatten().enumerate() {
+                    let key = format!("{}.{event}.{i}", file.key);
+                    add_group(&mut out, event, group, &key, &origin, &file.path, status);
                 }
             }
         }
@@ -150,13 +187,23 @@ pub fn collect(
         };
         for (event, groups) in events {
             // Claude Code turns an agent's Stop hook into SubagentStop.
-            let event = match (def.kind, event.as_str()) {
+            let run_event = match (def.kind, event.as_str()) {
                 (DefKind::Agent, "Stop") => "SubagentStop",
                 _ => event,
             };
-            for group in groups.as_array().into_iter().flatten() {
-                add_group(&mut out, event, group, &origin, &def.path, status);
+            for (i, group) in groups.as_array().into_iter().flatten().enumerate() {
+                let key = format!("hooks.{event}.{i}");
+                add_group(&mut out, run_event, group, &key, &origin, &def.path, status);
             }
+        }
+    }
+    // A settings allowlist restricts every hook's own list. An explicit
+    // empty list allows nothing, while an absent list adds no restriction.
+    if let Some(Node::List(items)) = r.settings.get("httpHookAllowedEnvVars") {
+        let allowed: BTreeSet<_> = items.iter().filter_map(|i| i.value.as_str()).collect();
+        for hook in &mut out {
+            hook.allowed_env_vars
+                .retain(|var| allowed.contains(var.name.as_str()));
         }
     }
     out
@@ -183,6 +230,7 @@ fn add_group(
     out: &mut Vec<Hook>,
     event: &str,
     group: &Value,
+    group_key: &str,
     origin: &Origin,
     path: &Path,
     status: Status,
@@ -194,16 +242,40 @@ fn add_group(
         matcher
     };
     let handlers = group.get("hooks").and_then(Value::as_array);
-    for h in handlers.into_iter().flatten() {
+    for (i, h) in handlers.into_iter().flatten().enumerate() {
+        let handler = Handler::parse(h);
+        let allowed_env_vars = match &handler {
+            Handler::Http(url) if !url.trim().is_empty() => allowed_env_vars(h, group_key, i),
+            _ => Vec::new(),
+        };
         out.push(Hook {
             event: event.to_string(),
             matcher: matcher.clone(),
-            handler: Handler::parse(h),
+            handler,
+            allowed_env_vars,
             origin: origin.clone(),
             path: path.to_path_buf(),
             status,
         });
     }
+}
+
+/// Keep the first occurrence of each name. Never copy header values or
+/// malformed entries such as `NAME=value` into the hook's grants.
+fn allowed_env_vars(h: &Value, group_key: &str, handler: usize) -> Vec<HookEnvVar> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    let names = h.get("allowedEnvVars").and_then(Value::as_array);
+    for (i, item) in names.into_iter().flatten().enumerate() {
+        let Some(name) = item.as_str() else { continue };
+        if super::shell::variable_name(name) && seen.insert(name) {
+            out.push(HookEnvVar {
+                name: name.to_string(),
+                key: format!("{group_key}.hooks.{handler}.allowedEnvVars.{i}"),
+            });
+        }
+    }
+    out
 }
 
 fn text(v: &Value) -> String {

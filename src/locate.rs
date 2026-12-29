@@ -19,8 +19,9 @@ struct Located {
 
 /// Line (1-based) of `key` in the JSON file at `path`. `key` is a dotted
 /// settings path such as `permissions.allow` or `projects.<path>.mcpServers.x`,
-/// where `<path>` matches any key. Inside that value, a string the finding's
-/// `detail` contains narrows it to that element's line.
+/// where `<path>` matches any key. A number inside an array selects that
+/// zero-based element. Inside the result, a string the finding's `detail`
+/// contains narrows it to that element's line.
 pub fn line(path: &Path, key: &str, detail: &str) -> Option<usize> {
     let text = std::fs::read_to_string(path).ok()?;
     let root = Parser::new(&text).parse()?;
@@ -36,6 +37,10 @@ fn walk<'a>(at: &'a Located, key: &str) -> Option<&'a Located> {
     if key.is_empty() {
         return Some(at);
     }
+    if let Node::Array(items) = &at.node {
+        let (index, rest) = key.split_once('.').unwrap_or((key, ""));
+        return walk(items.get(index.parse::<usize>().ok()?)?, rest);
+    }
     let Node::Object(entries) = &at.node else {
         return None;
     };
@@ -43,12 +48,15 @@ fn walk<'a>(at: &'a Located, key: &str) -> Option<&'a Located> {
         let rest = rest.strip_prefix('.').unwrap_or(rest);
         return entries.iter().find_map(|(_, v)| walk(v, rest));
     }
-    // Keys can contain dots (server names), so match whole keys, longest first.
+    // Match whole keys (server names can contain dots), longest first.
+    // For repeated keys serde_json keeps the last definition.
     let mut matches: Vec<&(String, Located)> = entries
         .iter()
+        .rev()
         .filter(|(k, _)| key == k || key.starts_with(&format!("{k}.")))
         .collect();
     matches.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+    matches.dedup_by(|a, b| a.0 == b.0);
     matches.into_iter().find_map(|(k, v)| {
         let rest = key[k.len()..].strip_prefix('.').unwrap_or("");
         walk(v, rest)
@@ -230,6 +238,23 @@ mod tests {
         let detail = "Bash(python3 *) (applies after workspace trust)";
         assert_eq!(line_in(SETTINGS, "permissions.allow", detail), Some(5));
         assert_eq!(line_in(SETTINGS, "permissions.allow", "none"), Some(3));
+    }
+
+    #[test]
+    fn explicit_array_index_takes_precedence_over_detail() {
+        let detail = "Bash(python3 *)";
+        assert_eq!(line_in(SETTINGS, "permissions.allow.0", detail), Some(4));
+        assert_eq!(line_in(SETTINGS, "permissions.allow.2", detail), None);
+        assert_eq!(line_in(SETTINGS, "permissions.allow.x", detail), None);
+    }
+
+    #[test]
+    fn indexed_paths_use_the_last_definition_of_a_repeated_key() {
+        let text = r#"{
+            "allowedEnvVars": ["NODE_ENV"],
+            "allowedEnvVars": ["TOKEN"]
+        }"#;
+        assert_eq!(line_in(text, "allowedEnvVars.0", "TOKEN"), Some(3));
     }
 
     #[test]

@@ -162,6 +162,8 @@ pub struct PluginServer {
 #[derive(Debug, Clone)]
 pub struct HookFile {
     pub path: PathBuf,
+    /// Path of the event map, including its index in a manifest's hooks list.
+    pub key: String,
     /// The event map: `{"PreToolUse": [{"matcher": ..., "hooks": [...]}], ...}`.
     pub events: Value,
 }
@@ -635,15 +637,21 @@ pub fn hook_files(
     let mut out = Vec::new();
     read_hook_file(id, &default, display, notes, &mut out);
 
-    let declared: Vec<&Value> = match plugin.manifest.as_ref().and_then(|m| m.get("hooks")) {
+    let hooks = plugin.manifest.as_ref().and_then(|m| m.get("hooks"));
+    let declared: Vec<&Value> = match hooks {
         None => Vec::new(),
         Some(Value::Array(list)) => list.iter().collect(),
         Some(one) => vec![one],
     };
-    for entry in declared {
+    for (i, entry) in declared.into_iter().enumerate() {
         match entry {
             Value::Object(_) => out.push(HookFile {
                 path: manifest_path.clone(),
+                key: if hooks.is_some_and(Value::is_array) {
+                    format!("hooks.{i}")
+                } else {
+                    "hooks".into()
+                },
                 events: entry.clone(),
             }),
             Value::String(rel) => match plugin_path(&plugin.root, rel) {
@@ -677,6 +685,7 @@ fn read_hook_file(
         Some(Ok(doc)) => match doc.get("hooks") {
             Some(events @ Value::Object(_)) => out.push(HookFile {
                 path: path.to_path_buf(),
+                key: "hooks".into(),
                 events: events.clone(),
             }),
             _ => notes.push(format!(

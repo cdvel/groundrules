@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::decide::path_context;
-use super::hooks::{Handler, Origin};
+use super::hooks::{Handler, Origin, display_url, hide_userinfo};
 use super::mcp::McpStatus;
 use super::permission::{PathContext, PermissionRule, ToolCall};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status};
@@ -433,6 +433,21 @@ fn mcp(r: &Resolved, out: &mut Vec<Finding>) {
     }
 }
 
+/// Judge the name alone, without reading the credential.
+fn credential_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    [
+        "TOKEN",
+        "KEY",
+        "SECRET",
+        "PASSWORD",
+        "AUTHORIZATION",
+        "CREDENTIAL",
+    ]
+    .iter()
+    .any(|word| upper.contains(word))
+}
+
 /// `env` and `headers` entries that look like credentials and are not
 /// `${VAR}` references. Returns field and key names only, never values.
 fn plaintext_secrets(config: &Value) -> Vec<(&'static str, String)> {
@@ -449,18 +464,7 @@ fn plaintext_secrets(config: &Value) -> Vec<(&'static str, String)> {
             if literal.is_empty() || literal.starts_with("${") {
                 continue;
             }
-            let upper = name.to_ascii_uppercase();
-            let secret_name = [
-                "TOKEN",
-                "KEY",
-                "SECRET",
-                "PASSWORD",
-                "AUTHORIZATION",
-                "CREDENTIAL",
-            ]
-            .iter()
-            .any(|w| upper.contains(w));
-            if secret_name || value.starts_with("Bearer ") {
+            if credential_name(name) || value.starts_with("Bearer ") {
                 out.push((field, name.clone()));
             }
         }
@@ -663,18 +667,6 @@ fn env(r: &Resolved, out: &mut Vec<Finding>) {
     }
 }
 
-/// Replace a `user:pass@` part of a URL, which proxy URLs can carry.
-fn hide_userinfo(value: &str) -> String {
-    let Some((scheme, rest)) = value.split_once("://") else {
-        return value.to_string();
-    };
-    let authority = rest.split('/').next().unwrap_or("");
-    match authority.rsplit_once('@') {
-        Some((_, host)) => format!("{scheme}://***@{host}{}", &rest[authority.len()..]),
-        None => value.to_string(),
-    }
-}
-
 // Hooks.
 
 pub static REPO_HOOK: Rule = Rule {
@@ -704,17 +696,21 @@ pub static HOOK_PIPE_TO_SHELL: Rule = Rule {
     fix: "Install the tool ahead of time, or commit the script and check it before it runs",
 };
 
+pub static HOOK_ENV_SECRET: Rule = Rule {
+    id: "hook-env-secret",
+    severity: Severity::High,
+    confidence: Confidence::Medium,
+    persona: Persona::Regular,
+    summary: "HTTP hook can send a credential from the environment in a request header",
+    fix: "Remove the variable from the hook's allowedEnvVars or restrict httpHookAllowedEnvVars",
+};
+
 fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
     for hook in &r.hooks {
         let note = match hook.status {
             Status::Active => "",
             Status::AfterTrust => AFTER_TRUST,
             Status::Ignored(_) => continue,
-        };
-        let (key, target) = match &hook.handler {
-            Handler::Command(command) => ("command", command),
-            Handler::Http(url) => ("url", url),
-            Handler::Other { .. } => continue,
         };
         let place = match &hook.origin {
             Origin::Plugin { id, .. } => format!("{} {} (plugin {id})", hook.event, hook.matcher),
@@ -725,23 +721,38 @@ fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
         };
         let key_path = format!("hooks.{}", hook.event);
         let at = |f: Finding| f.at(&hook.path, key_path.clone());
-        if key == "command" {
-            for pkg in shell::simple_commands(target, true)
-                .iter()
-                .filter_map(|c| command_package(c))
-            {
-                out.push(at(Finding::new(
-                    &HOOK_UNPINNED_PACKAGE,
-                    format!("{place}: {pkg}{note}"),
-                )));
+        let (key, target) = match &hook.handler {
+            Handler::Command(command) => {
+                for pkg in shell::simple_commands(command, true)
+                    .iter()
+                    .filter_map(|c| command_package(c))
+                {
+                    out.push(at(Finding::new(
+                        &HOOK_UNPINNED_PACKAGE,
+                        format!("{place}: {pkg}{note}"),
+                    )));
+                }
+                let target = short(command);
+                if runs_download(command) {
+                    out.push(at(Finding::new(
+                        &HOOK_PIPE_TO_SHELL,
+                        format!("{place}: {target}{note}"),
+                    )));
+                }
+                ("command", target)
             }
-        }
-        if key == "command" && runs_download(target) {
-            out.push(at(Finding::new(
-                &HOOK_PIPE_TO_SHELL,
-                format!("{place}: {}{note}", short(target)),
-            )));
-        }
+            Handler::Http(raw) => {
+                let url = display_url(raw);
+                for var in &hook.allowed_env_vars {
+                    if credential_name(&var.name) {
+                        let detail = format!("{place}: {} to {url}{note}", var.name);
+                        out.push(Finding::new(&HOOK_ENV_SECRET, detail).at(&hook.path, &var.key));
+                    }
+                }
+                ("url", short(&url))
+            }
+            Handler::Other { .. } => continue,
+        };
         // Only hooks written in repo files count: a plugin that repo
         // settings enable must already be installed on this machine.
         let repo = match &hook.origin {
@@ -752,7 +763,7 @@ fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
         if repo {
             out.push(at(Finding::new(
                 &REPO_HOOK,
-                format!("{place}: {key} {}{note}", short(target)),
+                format!("{place}: {key} {target}{note}"),
             )));
         }
     }
@@ -850,7 +861,9 @@ pub static STATE_DIR_READABLE: Rule = Rule {
     fix: "chmod 700 the directories",
 };
 
+#[cfg(unix)]
 const STATE_FILES: &[&str] = &["history.jsonl", ".credentials.json"];
+#[cfg(unix)]
 const STATE_DIRS: &[&str] = &[
     "file-history",
     "paste-cache",
