@@ -11,6 +11,7 @@
 - `~/.claude.json`: user and local MCP servers, and per-folder workspace trust
 - `.mcp.json`: project MCP servers
 - Plugins: each plugin turned on in `enabledPlugins` and recorded in `installed_plugins.json` under `~/.claude/plugins` (or `CLAUDE_CODE_PLUGIN_CACHE_DIR`). Only their hooks are read: `hooks/hooks.json`, then the manifest's `hooks` entries. Their MCP servers, commands, skills and agents are not
+- Skills, commands and agents: `SKILL.md` under `skills/<name>/`, Markdown files under `commands/` and `agents/`, in the managed directory's `.claude/`, the user config directory, and `.claude/` in the project folder and each parent up to the git root. Their frontmatter is read for `allowed-tools`, `tools`, `permissionMode` and `hooks`. A skill takes precedence over a command of the same name, and managed over user over project; for agents, managed over project (closest folder first) over user. A definition that another takes precedence over is listed but not applied. Plugin skills, commands and agents, skills in nested subdirectories, inline `mcpServers` and `!` commands in a skill's body are not read
 
 Command-line flags such as `--settings` and `--dangerously-skip-permissions`, and policy delivered from a server, are not visible to a file-based audit.
 
@@ -26,7 +27,7 @@ Repository allow rules, env, hooks and similar settings apply only after the tru
 
 ## Hooks
 
-Hooks come from every settings scope and from enabled plugins. `disableAllHooks` set in managed policy turns off every hook; set in another scope it turns off every hook except those in managed policy. `allowManagedHooksOnly` (managed only) turns off every hook except those in managed policy and those of plugins that managed policy enables. Hooks of a plugin that only project or local settings enable wait for workspace trust (unverified). Hooks in skill and agent frontmatter are not read yet.
+Hooks come from every settings scope and from enabled plugins. `disableAllHooks` set in managed policy turns off every hook; set in another scope it turns off every hook except those in managed policy. `allowManagedHooksOnly` (managed only) turns off every hook except those in managed policy and those of plugins that managed policy enables. Hooks of a plugin that only project or local settings enable wait for workspace trust (unverified). Hooks in skill, command and agent frontmatter follow the same rules (unverified for `disableAllHooks` and `allowManagedHooksOnly`) and run only while the skill or agent does; an agent's `Stop` hook becomes `SubagentStop`. A project skill's hooks wait for workspace trust like settings hooks. A project agent's hooks wait for trust in the folder the agent file came from: trust in a parent folder does not count.
 
 ## Environment variables
 
@@ -43,6 +44,7 @@ Hooks come from every settings scope and from enabled plugins. `disableAllHooks`
 - **Read and Edit:** gitignore-style patterns. `//path` is absolute, `~/path` is home-relative, `/path` is relative to the settings file's project, and other paths are relative to the working directory. A pattern without a slash matches at any depth.
 - **WebFetch:** `domain:example.com` matches that host only, `domain:*.example.com` matches subdomains but not the apex, `domain:*` matches any host.
 - **MCP:** `mcp__server` and `mcp__server__*` match every tool of a server, `mcp__server__tool` matches one tool, other globs match by wildcard.
+- **Skill grants:** `allowed-tools` in a skill or command approves its entries while that skill runs, and `audit` judges them as allow rules. A project skill's grants wait for workspace trust (also treated as applying to a parent folder's trust; `-p` sessions use them without a trust dialog). `allowManagedPermissionRulesOnly` ignores the grants of user and project skills. An agent's `tools` field only narrows what the agent can use, so it is shown but not judged.
 
 ## MCP servers
 

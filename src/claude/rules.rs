@@ -17,6 +17,7 @@ pub fn check(r: &Resolved) -> Vec<Finding> {
     let mut out = Vec::new();
     ignored(r, &mut out);
     permissions(r, &mut out);
+    grants(r, &mut out);
     mcp(r, &mut out);
     commands(r, &mut out);
     env(r, &mut out);
@@ -192,6 +193,28 @@ const SECRET_FILES: &[&str] = &[
     ".env",
     "config/.env.production",
 ];
+
+/// `allowed-tools` in skills and commands: tools usable without asking while
+/// the skill runs, judged like allow rules.
+fn grants(r: &Resolved, out: &mut Vec<Finding>) {
+    let ctx = path_context(r);
+    for def in &r.defs {
+        let note = match def.grant_status(r) {
+            Status::Active => "",
+            Status::AfterTrust => AFTER_TRUST,
+            Status::Ignored(_) => continue,
+        };
+        for entry in def.allowed_tools() {
+            let Some(parsed) = PermissionRule::parse(&entry) else {
+                continue;
+            };
+            if let Some(rule) = allow_risk(&parsed, &ctx) {
+                let detail = format!("{} {}: {entry}{note}", def.kind.name(), def.name);
+                out.push(Finding::new(rule, detail).at(&def.path, "allowed-tools"));
+            }
+        }
+    }
+}
 
 fn permissions(r: &Resolved, out: &mut Vec<Finding>) {
     if let Some(leaf) = r.settings.leaf("permissions.defaultMode") {
@@ -690,6 +713,9 @@ fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
         };
         let place = match &hook.origin {
             Origin::Plugin { id, .. } => format!("{} {} (plugin {id})", hook.event, hook.matcher),
+            Origin::Definition { kind, name, .. } => {
+                format!("{} {} ({} {name})", hook.event, hook.matcher, kind.name())
+            }
             Origin::Settings { .. } => format!("{} {}", hook.event, hook.matcher),
         };
         let key_path = format!("hooks.{}", hook.event);
@@ -713,13 +739,16 @@ fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
         }
         // Only hooks written in repo files count: a plugin that repo
         // settings enable must already be installed on this machine.
-        if let Origin::Settings { src, .. } = hook.origin {
-            if r.scope(src).is_repo() {
-                out.push(at(Finding::new(
-                    &REPO_HOOK,
-                    format!("{place}: {key} {}{note}", short(target)),
-                )));
-            }
+        let repo = match &hook.origin {
+            Origin::Settings { src, .. } => r.scope(*src).is_repo(),
+            Origin::Definition { scope, .. } => scope.is_repo(),
+            Origin::Plugin { .. } => false,
+        };
+        if repo {
+            out.push(at(Finding::new(
+                &REPO_HOOK,
+                format!("{place}: {key} {}{note}", short(target)),
+            )));
         }
     }
 }

@@ -47,6 +47,9 @@ Sandbox
 Plugins (only their hooks are read)
   none
 
+Skills, commands and agents (plugin ones are not read)
+  none
+
 Values Claude Code ignores
   allowManagedHooksOnly = false                project  (only read from managed settings)
   processWrapper = ./wrap.sh                   project  (only read from user or managed settings)

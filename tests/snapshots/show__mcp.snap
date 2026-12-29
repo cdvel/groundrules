@@ -41,3 +41,6 @@ Sandbox
 
 Plugins (only their hooks are read)
   none
+
+Skills, commands and agents (plugin ones are not read)
+  none

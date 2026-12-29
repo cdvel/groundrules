@@ -33,3 +33,8 @@ fn ignored() {
 fn plugins() {
     insta::assert_snapshot!(show("plugins"));
 }
+
+#[test]
+fn frontmatter() {
+    insta::assert_snapshot!(show("frontmatter"));
+}

@@ -1,8 +1,11 @@
 //! Resolve loaded files into the effective Claude Code configuration.
 
+use std::path::Path;
+
 use serde_json::Value;
 
 use super::Paths;
+use super::frontmatter::{self, Definition};
 use super::hooks::{self, Hook};
 use super::load::{Kind, Loaded, Scope, load};
 use super::mcp::{McpServer, resolve_mcp};
@@ -80,10 +83,16 @@ pub struct Resolved {
     pub mcp: Vec<McpServer>,
     /// Enabled plugins installed on disk.
     pub plugins: Vec<Plugin>,
-    /// Hooks from settings files and enabled plugins.
+    /// Skills, commands and agents in managed, user and project scope.
+    pub defs: Vec<Definition>,
+    /// Hooks from settings files, enabled plugins, and skill and agent
+    /// frontmatter.
     pub hooks: Vec<Hook>,
-    /// Plugins that are enabled but don't load, and plugin files that are ignored.
-    pub notes: Vec<String>,
+    /// Plugins that are enabled but don't load, and plugin files that are
+    /// ignored.
+    pub plugin_notes: Vec<String>,
+    /// Skill, command and agent files that are ignored in whole or in part.
+    pub def_notes: Vec<String>,
 }
 
 pub fn resolve(paths: Paths) -> Resolved {
@@ -107,13 +116,16 @@ pub fn resolve(paths: Paths) -> Resolved {
         trust,
         mcp,
         plugins: Vec::new(),
+        defs: Vec::new(),
         hooks: Vec::new(),
-        notes: Vec::new(),
+        plugin_notes: Vec::new(),
+        def_notes: Vec::new(),
     };
     let mut notes = Vec::new();
     r.plugins = plugins::enabled(&r, &mut notes);
-    r.hooks = hooks::collect(&r, &r.plugins, &mut notes);
-    r.notes = notes;
+    r.defs = frontmatter::discover(&r.paths, &mut r.def_notes);
+    r.hooks = hooks::collect(&r, &r.plugins, &r.defs, &mut notes);
+    r.plugin_notes = notes;
     r
 }
 
@@ -162,6 +174,15 @@ impl Resolved {
             return Status::AfterTrust;
         }
         Status::Active
+    }
+
+    /// Whether the trust dialog was accepted for `dir` itself, not only for
+    /// a folder above it.
+    pub fn trusted_folder(&self, dir: &Path) -> bool {
+        projects(&self.loaded)
+            .and_then(|p| p.get(dir.to_str()?))
+            .and_then(|e| e.get("hasTrustDialogAccepted"))
+            == Some(&Value::Bool(true))
     }
 
     /// Status of a value under `key` (dotted path) contributed by `src`.

@@ -179,3 +179,8 @@ fn baseline_accepts_known_findings() {
 fn plugins_regular() {
     insta::assert_snapshot!(audit("plugins", Persona::Regular));
 }
+
+#[test]
+fn frontmatter_regular() {
+    insta::assert_snapshot!(audit("frontmatter", Persona::Regular));
+}

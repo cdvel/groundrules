@@ -55,7 +55,7 @@ Each takes a project directory, default the current one. `why` is the exception:
 
 ### show
 
-Prints the effective configuration: sources, workspace trust, permissions, hooks, MCP servers, command settings, `env`, sandbox, plugins, and values Claude Code ignores. Every value carries its scope, and `(after trust)` marks repository values that wait for the trust dialog.
+Prints the effective configuration: sources, workspace trust, permissions, hooks, MCP servers, command settings, `env`, sandbox, plugins, the grants and hooks of skills, commands and agents, and values Claude Code ignores. Every value carries its scope, and `(after trust)` marks repository values that wait for the trust dialog.
 
 <details>
 <summary><b>Example:</b> a merged configuration</summary>
@@ -152,7 +152,7 @@ Inputs and behavior: [`docs/github-action.md`](docs/github-action.md).
 
 ## Tests
 
-43 tests: 25 unit tests and 18 integration tests that run the commands over fixture trees standing in for a machine. Output is checked against snapshots in [`tests/snapshots`](tests/snapshots). CI runs them on Linux and macOS with stable Rust and 1.85.
+65 tests: 32 unit tests and 33 integration tests that run the commands over fixture trees standing in for a machine. Output is checked against snapshots in [`tests/snapshots`](tests/snapshots). CI runs them on Linux and macOS with stable Rust and 1.85.
 
 ## License
 
