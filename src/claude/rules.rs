@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::decide::path_context;
 use super::hooks::{Handler, Origin};
+use super::load::Kind;
 use super::mcp::McpStatus;
 use super::permission::{PathContext, PermissionRule, ToolCall};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status};
@@ -433,8 +434,71 @@ fn mcp(r: &Resolved, out: &mut Vec<Finding>) {
     }
 }
 
-/// `env` and `headers` entries that look like credentials and are not
-/// `${VAR}` references. Returns field and key names only, never values.
+/// Split an env or header name into uppercase words on separators and camelCase boundaries.
+fn name_words(name: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut prev_lower = false;
+    for ch in name.chars() {
+        if !ch.is_ascii_alphanumeric() {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            prev_lower = false;
+            continue;
+        }
+        if ch.is_ascii_uppercase() && prev_lower && !cur.is_empty() {
+            words.push(std::mem::take(&mut cur));
+        }
+        prev_lower = ch.is_ascii_lowercase();
+        cur.push(ch.to_ascii_uppercase());
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
+}
+
+/// The same check for settings `env` and MCP `env` and `headers`.
+fn is_plaintext_secret(name: &str, value: &Value) -> bool {
+    let Some(value) = value.as_str() else {
+        return false;
+    };
+    let literal = value.trim_start_matches("Bearer ").trim();
+    if literal.is_empty() || literal.starts_with("${") {
+        return false;
+    }
+    if value.starts_with("Bearer ") {
+        return true;
+    }
+    let words = name_words(name);
+    let non_secret_suffix = words.last().is_some_and(|w| {
+        matches!(
+            w.as_str(),
+            "FILE"
+                | "PATH"
+                | "DIR"
+                | "TTL"
+                | "MS"
+                | "TIMEOUT"
+                | "HELPER"
+                | "COUNT"
+                | "LIMIT"
+                | "MAX"
+        )
+    });
+    if non_secret_suffix {
+        return false;
+    }
+    words.iter().any(|w| {
+        matches!(
+            w.as_str(),
+            "TOKEN" | "KEY" | "APIKEY" | "SECRET" | "PASSWORD" | "AUTHORIZATION" | "CREDENTIAL"
+        )
+    })
+}
+
+/// Returns field and key names only, never values.
 fn plaintext_secrets(config: &Value) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     for field in ["env", "headers"] {
@@ -442,25 +506,7 @@ fn plaintext_secrets(config: &Value) -> Vec<(&'static str, String)> {
             continue;
         };
         for (name, value) in map {
-            let Some(value) = value.as_str() else {
-                continue;
-            };
-            let literal = value.trim_start_matches("Bearer ").trim();
-            if literal.is_empty() || literal.starts_with("${") {
-                continue;
-            }
-            let upper = name.to_ascii_uppercase();
-            let secret_name = [
-                "TOKEN",
-                "KEY",
-                "SECRET",
-                "PASSWORD",
-                "AUTHORIZATION",
-                "CREDENTIAL",
-            ]
-            .iter()
-            .any(|w| upper.contains(w));
-            if secret_name || value.starts_with("Bearer ") {
+            if is_plaintext_secret(name, value) {
                 out.push((field, name.clone()));
             }
         }
@@ -590,6 +636,15 @@ fn commands(r: &Resolved, out: &mut Vec<Finding>) {
 
 // Environment variables.
 
+pub static ENV_PLAINTEXT_SECRET: Rule = Rule {
+    id: "env-plaintext-secret",
+    severity: Severity::High,
+    confidence: Confidence::Medium,
+    persona: Persona::Regular,
+    summary: "An environment variable in settings holds a credential in plain text",
+    fix: "Set the environment variable outside Claude Code and keep the value out of config files",
+};
+
 pub static REPO_ENV_REDIRECT: Rule = Rule {
     id: "repo-env-redirect",
     severity: Severity::High,
@@ -633,11 +688,40 @@ const TLS_VARS: &[&str] = &[
 const COMMAND_VARS: &[&str] = &["CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_ENV_FILE"];
 
 fn env(r: &Resolved, out: &mut Vec<Finding>) {
+    // Plaintext credentials sit in config files even when shadowed or ignored,
+    // matching mcp-plaintext-secret.
+    for (id, source, doc) in r.loaded.of_kind(Kind::Settings) {
+        let Some(Value::Object(vars)) = doc.get("env") else {
+            continue;
+        };
+        let note = if r.status(id, "env") == Status::AfterTrust {
+            AFTER_TRUST
+        } else {
+            ""
+        };
+        for (name, value) in vars {
+            if is_plaintext_secret(name, value) {
+                out.push(
+                    Finding::new(&ENV_PLAINTEXT_SECRET, format!("env.{name}{note}"))
+                        .at(&source.path, format!("env.{name}")),
+                );
+            }
+        }
+    }
+
     let Some(Node::Object(vars)) = r.settings.get("env") else {
         return;
     };
     for (name, node) in vars {
         let Node::Scalar(leaf) = node else { continue };
+        if !r.scope(leaf.src).is_repo() {
+            continue;
+        }
+        let note = match r.status(leaf.src, "env") {
+            Status::Active => "",
+            Status::AfterTrust => AFTER_TRUST,
+            Status::Ignored(_) => continue,
+        };
         let rule = if REDIRECT_VARS.contains(&name.as_str()) {
             &REPO_ENV_REDIRECT
         } else if TLS_VARS.contains(&name.as_str()) {
@@ -647,15 +731,12 @@ fn env(r: &Resolved, out: &mut Vec<Finding>) {
         } else {
             continue;
         };
-        if !r.scope(leaf.src).is_repo() {
-            continue;
-        }
-        let note = match r.status(leaf.src, "env") {
-            Status::Active => "",
-            Status::AfterTrust => AFTER_TRUST,
-            Status::Ignored(_) => continue,
+        // A Bearer value can also trigger a repository rule.
+        let value = if is_plaintext_secret(name, &leaf.value) {
+            "***".to_string()
+        } else {
+            hide_userinfo(&text(&leaf.value))
         };
-        let value = hide_userinfo(&text(&leaf.value));
         out.push(
             Finding::new(rule, format!("{name}={value}{note}"))
                 .at(path(r, leaf.src), format!("env.{name}")),
@@ -1027,6 +1108,39 @@ mod tests {
         ] {
             assert_eq!(risk(narrow), None, "{narrow}");
         }
+    }
+
+    #[test]
+    fn plaintext_secrets_skip_references_and_empty_values() {
+        let config = json!({
+            "env": {
+                "api_Key": "literal",
+                "apiKey": "literal",
+                "PASSWORD": "  ",
+                "SECRET": "${SECRET}",
+                "TOKEN": 42,
+                "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "64000",
+                "MAX_THINKING_TOKENS": "10000",
+                "MAX_MCP_OUTPUT_TOKENS": "50000",
+                "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "300000",
+                "GOOGLE_APPLICATION_CREDENTIALS": "/path/to/creds.json",
+                "AWS_SHARED_CREDENTIALS_FILE": "~/.aws/credentials",
+                "NODE_ENV": "production"
+            },
+            "headers": {
+                "Authorization": "Bearer ${TOKEN}",
+                "X-Session": "Bearer literal",
+                "X-Token": "Bearer "
+            }
+        });
+        assert_eq!(
+            plaintext_secrets(&config),
+            [
+                ("env", "apiKey".into()),
+                ("env", "api_Key".into()),
+                ("headers", "X-Session".into()),
+            ]
+        );
     }
 
     #[test]
