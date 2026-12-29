@@ -12,8 +12,6 @@ Rust 1.85+ · Linux and macOS · MIT license · supports Claude Code; Codex and 
 
 </div>
 
-![groundrules audit reporting a hook that pipes a download into sh, a plaintext MCP credential, an interpreter allow rule and a repository hook](docs/audit.svg)
-
 You clone a repository, open Claude Code, and it asks whether you trust the folder. If you say yes, the repository's settings take effect. A hook in them can run a downloaded script every time a session starts. An allow rule such as `Bash(python3 *)` lets Python read the `.env` file the same settings deny to Claude Code's file tools. No single settings file tells you this, because rules merge across files and some only apply after you trust the folder.
 
 `groundrules` reads every file Claude Code reads, merges them the way Claude Code does, and reports what it can run, read, edit and fetch without asking. The harness is the program that runs the model's tool calls. The blast radius is how far its configuration lets it reach: `audit` reports that, and `why` traces one call to the rule that lets it through. It only reads files; nothing is executed.
