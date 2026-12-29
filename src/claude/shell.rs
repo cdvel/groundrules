@@ -185,16 +185,20 @@ pub fn strip_for_deny(cmd: &str) -> String {
     strip_prefixes(cmd, true)
 }
 
+/// An identifier such as `NODE_ENV` in an assignment or interpolation.
+pub(super) fn variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Length of a leading `NAME=value` word, the value possibly quoted.
 fn assignment_len(s: &str) -> Option<(usize, &str)> {
     let name_end = s.find('=')?;
     let name = &s[..name_end];
-    let mut chars = name.chars();
-    if !chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if !variable_name(name) {
         return None;
     }
     let mut quote = None;

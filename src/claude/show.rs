@@ -244,9 +244,15 @@ fn hooks(r: &Resolved, out: &mut Out) {
                         format!("{} {name} ({})", kind.name(), scope.name())
                     }
                 };
+                let mut handler = h.handler.to_string();
+                if !h.allowed_env_vars.is_empty() {
+                    let names: Vec<_> =
+                        h.allowed_env_vars.iter().map(|v| v.name.as_str()).collect();
+                    let _ = write!(handler, "  allowedEnvVars: {}", names.join(", "));
+                }
                 (
                     h.matcher.clone(),
-                    format!("{}  {from}", h.handler),
+                    format!("{handler}  {from}"),
                     status_note(h.status),
                 )
             })

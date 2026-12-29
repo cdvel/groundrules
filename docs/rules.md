@@ -7,6 +7,7 @@ Each finding has a severity and a confidence. The persona decides which are show
 | `bypass-default-mode` | high | regular | `defaultMode` turns permission prompts off |
 | `broad-shell-allow` | high | regular | An allow rule approves every shell command |
 | `mcp-plaintext-secret` | high | regular | An MCP server config holds a credential in plain text (the name is reported, never the value) |
+| `hook-env-secret` | high | regular | An HTTP hook can send a credential-named environment variable in a request header (the name and destination are reported, never the value) |
 | `hook-pipe-to-shell` | high | regular | A hook downloads code and runs it, e.g. `curl ... \| sh` or `bash -c "$(curl ...)"` |
 | `repo-env-redirect` | high | regular | Repository `env` sends API traffic elsewhere: `ANTHROPIC_BASE_URL` and the other provider endpoints, `HTTPS_PROXY`, `HTTP_PROXY` |
 | `repo-env-tls` | high | regular | Repository `env` changes certificate checks: `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `CLAUDE_CODE_CERT_STORE` |
@@ -35,6 +36,8 @@ Each finding has a severity and a confidence. The persona decides which are show
 | `sandbox-unsandboxed-retry` | low | pedantic | A command that fails in the sandbox can be retried outside it |
 
 Allow and deny rules are checked with the same matcher `why` uses, not by comparing rule text: `Bash(python3 manage.py test)` is not an interpreter allow, `Bash(/usr/bin/env *)` is.
+
+An HTTP hook can use names in its `allowedEnvVars`. If `httpHookAllowedEnvVars` is set, the names must also appear in that list, merged across settings files. An empty list allows none. `show` lists the effective names. `hook-env-secret` points to each credential name, such as `GITHUB_TOKEN`, in the hook's list. It reports what the hook can send without reading the environment or running the hook.
 
 ## Exit codes
 
