@@ -1,6 +1,14 @@
 {
   "permissions": {
-    "allow": ["Bash(git status)", "Bash(git log *)", "Read(~/notes/**)"],
-    "deny": ["Read(~/.ssh/**)", "Bash(rm -rf *)"]
+    "allow": [
+      "Bash(git status)",
+      "Bash(git log *)",
+      "Read(~/notes/**)"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Bash(rm -rf *)",
+      "Read(/secrets/**)"
+    ]
   }
 }

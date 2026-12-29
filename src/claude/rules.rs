@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::decide::path_context;
 use super::hooks::{Handler, Origin};
-use super::mcp::{McpScope, McpServer, McpStatus};
+use super::mcp::McpStatus;
 use super::permission::{PathContext, PermissionRule, ToolCall};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status};
 use super::shell;
@@ -197,7 +197,9 @@ const SECRET_FILES: &[&str] = &[
 /// `allowed-tools` in skills and commands: tools usable without asking while
 /// the skill runs, judged like allow rules.
 fn grants(r: &Resolved, out: &mut Vec<Finding>) {
-    let ctx = path_context(r);
+    // Unverified: assumes `/path` in a definition's `allowed-tools` anchors
+    // at the project.
+    let ctx = path_context(r, None);
     for def in &r.defs {
         let note = match def.grant_status(r) {
             Status::Active => "",
@@ -235,11 +237,11 @@ fn permissions(r: &Resolved, out: &mut Vec<Finding>) {
         }
     }
 
-    let ctx = path_context(r);
     for item in r.settings.items("permissions.allow") {
         let Some((src, note)) = effective_srcs(r, item, "permissions.allow") else {
             continue;
         };
+        let ctx = path_context(r, Some(src));
         let rule_text = text(&item.value);
         let Some(parsed) = PermissionRule::parse(&rule_text) else {
             continue;
@@ -298,6 +300,7 @@ fn permissions(r: &Resolved, out: &mut Vec<Finding>) {
     if !sandbox_on {
         for item in r.settings.items("permissions.deny") {
             let rule_text = text(&item.value);
+            let ctx = path_context(r, Some(item.srcs[0]));
             let protects_secret = PermissionRule::parse(&rule_text).is_some_and(|rule| {
                 rule.tool == "Read"
                     && SECRET_FILES
@@ -391,11 +394,16 @@ fn mcp(r: &Resolved, out: &mut Vec<Finding>) {
     }
 
     for s in &r.mcp {
-        let at = |f: Finding| f.at(path(r, s.src), mcp_key(s));
+        let at = |f: Finding| f.at(&s.path, s.key.clone());
+        let note = if s.status == McpStatus::AfterTrust {
+            AFTER_TRUST
+        } else {
+            ""
+        };
         for (field, name) in plaintext_secrets(&s.config) {
             out.push(at(Finding::new(
                 &MCP_PLAINTEXT_SECRET,
-                format!("{}: {field}.{name}", s.name),
+                format!("{}: {field}.{name}{note}", s.name),
             )));
         }
         if s.status == McpStatus::Invalid {
@@ -411,24 +419,17 @@ fn mcp(r: &Resolved, out: &mut Vec<Finding>) {
         if let Some(pkg) = unpinned_package(&s.config) {
             out.push(at(Finding::new(
                 &MCP_UNPINNED_PACKAGE,
-                format!("{}: {pkg}", s.name),
+                format!("{}: {pkg}{note}", s.name),
             )));
         }
         if let Some(url) = s.config.get("url").and_then(Value::as_str) {
             if insecure_url(url) {
                 out.push(at(Finding::new(
                     &MCP_INSECURE_HTTP,
-                    format!("{}: {url}", s.name),
+                    format!("{}: {url}{note}", s.name),
                 )));
             }
         }
-    }
-}
-
-fn mcp_key(s: &McpServer) -> String {
-    match s.scope {
-        McpScope::Local => format!("projects.<path>.mcpServers.{}", s.name),
-        _ => format!("mcpServers.{}", s.name),
     }
 }
 
@@ -518,7 +519,7 @@ fn program(command: &str) -> &str {
 /// Whether a command line pipes a download into a shell, or runs a shell on
 /// a downloaded script: `curl x | sh`, `bash -c "$(curl x)"`.
 fn runs_download(line: &str) -> bool {
-    let is = |list: &[&str], cmd: &str| list.contains(&program(&shell::strip_wrappers(cmd)));
+    let is = |list: &[&str], cmd: &str| list.contains(&program(&shell::strip_for_deny(cmd)));
     let piped = shell::pipelines(line).iter().any(|p| {
         p.windows(2)
             .any(|w| is(DOWNLOADERS, &w[0]) && is(SHELLS, &w[1]))
@@ -572,10 +573,14 @@ fn commands(r: &Resolved, out: &mut Vec<Finding>) {
             continue;
         };
         if r.scope(leaf.src).is_repo() {
+            let note = match r.status(leaf.src, key) {
+                Status::AfterTrust => AFTER_TRUST,
+                _ => "",
+            };
             out.push(
                 Finding::new(
                     &REPO_COMMAND_SETTING,
-                    format!("{key}: {}", text(&leaf.value)),
+                    format!("{key}: {}{note}", text(&leaf.value)),
                 )
                 .at(path(r, leaf.src), key),
             );
@@ -741,8 +746,8 @@ fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
         // settings enable must already be installed on this machine.
         let repo = match &hook.origin {
             Origin::Settings { src, .. } => r.scope(*src).is_repo(),
-            Origin::Definition { scope, .. } => scope.is_repo(),
-            Origin::Plugin { .. } => false,
+            Origin::Definition { from_repo, .. } => *from_repo,
+            Origin::Plugin { from_repo, .. } => *from_repo,
         };
         if repo {
             out.push(at(Finding::new(

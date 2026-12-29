@@ -40,8 +40,8 @@ Environment (values hidden)
 Sandbox
   not configured (off by default)
 
-Plugins (only their hooks are read)
+Plugins
   none
 
-Skills, commands and agents (plugin ones are not read)
+Skills, commands and agents
   none

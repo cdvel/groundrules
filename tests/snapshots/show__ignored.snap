@@ -10,7 +10,8 @@ Sources
   ignored  ./.claude/settings.json: invalid JSON: key must be a string at line 2 column 3
   ignored  ./.mcp.json: top level is not a JSON object
 
-Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env and hooks wait for the trust dialog
+Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env, hooks and helper commands wait for the trust dialog
+  -p and SDK runs skip the dialog: repo hooks, env, helper commands and .mcp.json servers apply at once, and repo allow rules never apply
 
 Permissions
   mode: default (not set)
@@ -34,8 +35,8 @@ Environment (values hidden)
 Sandbox
   not configured (off by default)
 
-Plugins (only their hooks are read)
+Plugins
   none
 
-Skills, commands and agents (plugin ones are not read)
+Skills, commands and agents
   none

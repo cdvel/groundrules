@@ -1,9 +1,10 @@
-//! Skills, custom commands and subagents: the files that define them and the
-//! frontmatter fields that grant tools, set a permission mode or add hooks.
+//! Skills, custom commands and subagents, including those of plugins: the
+//! files that define them and the frontmatter fields that grant tools, set a
+//! permission mode or add hooks.
 //!
-//! Not yet read: plugin skills, commands and agents; skills in nested
-//! subdirectories, which load when Claude first reads a file there; inline
-//! `mcpServers` in agents; and `!` commands in a skill's body.
+//! Not yet read: skills in nested subdirectories, which load when Claude
+//! first reads a file there; inline `mcpServers` in agents; and `!` commands
+//! in a skill's body.
 
 use std::fs;
 use std::io::Read;
@@ -14,7 +15,8 @@ use yaml_rust2::{Yaml, YamlLoader};
 
 use super::Paths;
 use super::load::Scope;
-use super::resolve::{Resolved, Status, Trust};
+use super::plugins::Plugin;
+use super::resolve::{Resolved, Status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefKind {
@@ -51,6 +53,17 @@ pub struct Definition {
     pub front: Value,
     /// Index of the definition with the same name that takes precedence.
     pub replaced_by: Option<usize>,
+    /// The plugin that ships it.
+    pub plugin: Option<PluginRef>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PluginRef {
+    /// `name@marketplace`.
+    pub id: String,
+    pub from_repo: bool,
+    /// Whether the plugin loads.
+    pub status: Status,
 }
 
 impl Definition {
@@ -89,16 +102,31 @@ impl Definition {
     ///
     /// Project skills follow the same trust rule as settings hooks.
     pub fn grant_status(&self, r: &Resolved) -> Status {
+        self.plugin_status().and(self.own_grant_status(r))
+    }
+
+    fn own_grant_status(&self, r: &Resolved) -> Status {
         if self.replaced_by.is_some() {
             return Status::Ignored("a definition with the same name takes precedence");
         }
+        // Unverified for plugin skills: assumes they count as the scope of
+        // the settings file that turns the plugin on.
         if self.scope != Scope::Managed && r.flag("allowManagedPermissionRulesOnly").is_some() {
             return Status::Ignored("managed policy allows managed permission rules only");
         }
-        if self.scope.is_repo() && r.trust != Trust::Accepted {
-            return Status::AfterTrust;
+        r.repo_status(self.scope, false)
+    }
+
+    fn plugin_status(&self) -> Status {
+        self.plugin.as_ref().map_or(Status::Active, |p| p.status)
+    }
+
+    /// Whether its files come from the repository.
+    pub fn from_repo(&self) -> bool {
+        match &self.plugin {
+            Some(p) => p.from_repo,
+            None => self.scope.is_repo(),
         }
-        Status::Active
     }
 
     /// Whether the hooks in its frontmatter run when it does.
@@ -106,12 +134,19 @@ impl Definition {
     /// Hooks of a project agent wait for trust in the folder the agent came
     /// from; trust in a parent folder does not count.
     pub fn hook_status(&self, r: &Resolved) -> Status {
+        self.plugin_status().and(self.own_hook_status(r))
+    }
+
+    fn own_hook_status(&self, r: &Resolved) -> Status {
         if self.replaced_by.is_some() {
             return Status::Ignored("a definition with the same name takes precedence");
         }
+        if self.kind == DefKind::Agent && self.plugin.is_some() {
+            return Status::Ignored("plugin agents ignore hooks");
+        }
         // Unverified: assumes disableAllHooks and allowManagedHooksOnly turn
         // off frontmatter hooks as they do settings hooks.
-        let status = r.hook_status(self.scope, false);
+        let status = r.hook_status(self.scope, self.plugin.is_some());
         if self.kind == DefKind::Agent
             && self.scope.is_repo()
             && status == Status::Active
@@ -209,6 +244,73 @@ pub fn discover(paths: &Paths, notes: &mut Vec<String>) -> Vec<Definition> {
         &mut defs,
     );
 
+    mark_replaced(&mut defs);
+    defs
+}
+
+/// A plugin's skills (`skills/` plus manifest paths), commands and agents
+/// (manifest paths, else `commands/` and `agents/`), named
+/// `<plugin>:<name>`. Plugin agents ignore `hooks`, `mcpServers` and
+/// `permissionMode`.
+pub fn plugin_definitions(
+    r: &Resolved,
+    plugin: &Plugin,
+    notes: &mut Vec<String>,
+) -> Vec<Definition> {
+    if matches!(plugin.status, Status::Ignored(_)) {
+        return Vec::new();
+    }
+    let display = |p: &Path| r.paths.display(p);
+    let scope = plugin.scope(r);
+    let root = &plugin.root;
+    let mut found: Vec<(DefKind, PathBuf, String)> = Vec::new();
+
+    let mut skill_dirs = vec![root.join("skills")];
+    skill_dirs.extend(
+        plugin
+            .manifest_paths("skills", &display, notes)
+            .unwrap_or_default(),
+    );
+    for dir in skill_dirs {
+        // A path can name one skill folder or a folder of skills.
+        let skills = if dir.join("SKILL.md").is_file() {
+            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+            vec![(dir.join("SKILL.md"), name.to_string())]
+        } else {
+            files(DefKind::Skill, &dir)
+        };
+        found.extend(skills.into_iter().map(|(p, n)| (DefKind::Skill, p, n)));
+    }
+    for (kind, key) in [(DefKind::Command, "commands"), (DefKind::Agent, "agents")] {
+        let dirs = plugin
+            .manifest_paths(key, &display, notes)
+            .unwrap_or_else(|| vec![root.join(key)]);
+        for path in dirs {
+            if is_markdown(&path) {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                found.push((kind, path.clone(), name.to_string()));
+            } else {
+                found.extend(files(kind, &path).into_iter().map(|(p, n)| (kind, p, n)));
+            }
+        }
+    }
+
+    let plugin_ref = PluginRef {
+        id: plugin.id.clone(),
+        from_repo: plugin.from_repo(),
+        status: plugin.status,
+    };
+    let mut defs = Vec::new();
+    for (kind, path, name) in found {
+        if defs.iter().any(|d: &Definition| d.path == path) {
+            continue;
+        }
+        if let Some(mut def) = read(kind, scope, root, path, name, &r.paths, notes) {
+            def.name = format!("{}:{}", plugin.name(), def.name);
+            def.plugin = Some(plugin_ref.clone());
+            defs.push(def);
+        }
+    }
     mark_replaced(&mut defs);
     defs
 }
@@ -328,6 +430,7 @@ fn read(
         folder: folder.to_path_buf(),
         front,
         replaced_by: None,
+        plugin: None,
     })
 }
 

@@ -5,9 +5,11 @@ use std::fmt::{self, Write};
 
 use serde_json::Value;
 
+use super::frontmatter::DefKind;
 use super::hooks::{Hook, Origin};
 use super::load::{Kind, Scope};
 use super::mcp::{McpServer, McpStatus};
+use super::plugins::{Plugin, PluginSource};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status, Trust};
 use crate::merge::{Item, Node, SrcId};
 use crate::style::Style;
@@ -148,15 +150,24 @@ fn sources(r: &Resolved, out: &mut Out) {
 fn trust(r: &Resolved, out: &mut Out) {
     let line = match r.trust {
         Trust::Accepted => "accepted",
+        Trust::Parent => {
+            "only a folder above is trusted: repo hooks, env and helper commands apply; repo allow rules, additional directories, agent hooks and repo plugins wait for this folder to be trusted"
+        }
         Trust::NotAccepted => {
-            "not accepted: repo allow rules, env and hooks wait for the trust dialog"
+            "not accepted: repo allow rules, env, hooks and helper commands wait for the trust dialog"
         }
         Trust::Unknown => {
-            "unknown (no entry in ~/.claude.json): repo allow rules, env and hooks wait for the trust dialog"
+            "unknown (no entry in ~/.claude.json): repo allow rules, env, hooks and helper commands wait for the trust dialog"
         }
     };
     let title = out.style.bold("Workspace trust:");
     let _ = writeln!(out, "\n{title} {line}");
+    if r.trust != Trust::Accepted {
+        let _ = writeln!(
+            out,
+            "  -p and SDK runs skip the dialog: repo hooks, env, helper commands and .mcp.json servers apply at once, and repo allow rules never apply"
+        );
+    }
 }
 
 fn permissions(r: &Resolved, out: &mut Out) {
@@ -227,7 +238,9 @@ fn hooks(r: &Resolved, out: &mut Out) {
                 let from = match &h.origin {
                     Origin::Settings { srcs, .. } => labels(r, srcs),
                     Origin::Plugin { id, .. } => format!("plugin {id}"),
-                    Origin::Definition { kind, name, scope } => {
+                    Origin::Definition {
+                        kind, name, scope, ..
+                    } => {
                         format!("{} {name} ({})", kind.name(), scope.name())
                     }
                 };
@@ -302,6 +315,7 @@ fn mcp_note(s: &McpServer) -> String {
         McpStatus::Pending => {
             "  (not approved: prompts interactively, loads without a prompt in -p and SDK runs)"
         }
+        McpStatus::AfterTrust => "  (after trust)",
         McpStatus::Disabled => "  (disabled)",
         McpStatus::Blocked => "  (blocked: managed-mcp.json is exclusive)",
         McpStatus::Invalid => "  (skipped: url without type is read as stdio and skipped)",
@@ -321,7 +335,7 @@ fn commands(r: &Resolved, out: &mut Out) {
             list.push((
                 key.to_string(),
                 format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
-                String::new(),
+                status_note(r.status(leaf.src, key)),
             ));
         }
     }
@@ -393,53 +407,105 @@ fn flatten(r: &Resolved, path: &str, node: &Node, out: &mut Vec<(String, String,
 }
 
 fn plugins(r: &Resolved, out: &mut Out) {
-    heading(out, "Plugins (only their hooks are read)");
-    let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") else {
-        let _ = writeln!(out, "  none");
-        for note in &r.plugin_notes {
-            let _ = writeln!(out, "  note: {note}");
+    heading(out, "Plugins");
+    let mut list: Vec<(String, String, String)> = Vec::new();
+    if let Some(Node::Object(plugins)) = r.settings.get("enabledPlugins") {
+        for (name, node) in plugins {
+            if let Node::Scalar(leaf) = node {
+                if r.plugins.iter().any(|p| &p.id == name && is_skills_dir(p)) {
+                    continue;
+                }
+                list.push((
+                    name.clone(),
+                    format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
+                    plugin_contents(r, name),
+                ));
+            }
         }
-        return;
-    };
-    let list: Vec<_> = plugins
-        .iter()
-        .filter_map(|(name, node)| match node {
-            Node::Scalar(leaf) => Some((
-                name.clone(),
-                format!("{}  {}", text(&leaf.value), label(r, leaf.src)),
-                plugin_hooks(r, name),
-            )),
-            _ => None,
-        })
-        .collect();
+    }
+    for p in r.plugins.iter().filter(|p| is_skills_dir(p)) {
+        list.push((
+            p.id.clone(),
+            format!("folder  {}", p.scope(r).name()),
+            plugin_contents(r, &p.id),
+        ));
+    }
+    if list.is_empty() && r.marketplaces.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
     rows(out, "  ", &list);
+    if !r.marketplaces.is_empty() {
+        let _ = writeln!(out, "  Marketplaces the repository declares");
+        let markets: Vec<_> = r
+            .marketplaces
+            .iter()
+            .map(|m| {
+                (
+                    m.name.clone(),
+                    format!("{}  {}", m.describe(), label(r, m.declared_in)),
+                    status_note(m.status),
+                )
+            })
+            .collect();
+        rows(out, "    ", &markets);
+    }
     for note in &r.plugin_notes {
         let _ = writeln!(out, "  note: {note}");
     }
 }
 
+fn is_skills_dir(p: &Plugin) -> bool {
+    matches!(p.source, PluginSource::SkillsDir { .. })
+}
+
 /// How many hooks an installed, enabled plugin defines.
-fn plugin_hooks(r: &Resolved, name: &str) -> String {
+/// What the plugin ships, counted: hooks, MCP servers, skills, commands and
+/// agents.
+fn plugin_contents(r: &Resolved, name: &str) -> String {
     if !r.plugins.iter().any(|p| p.id == name) {
         return String::new();
     }
-    let count = r
+    let ours = |p: &Option<String>| p.as_deref() == Some(name);
+    let hooks = r
         .hooks
         .iter()
         .filter(|h| matches!(&h.origin, Origin::Plugin { id, .. } if id == name))
         .count();
-    match count {
-        0 => "  (no hooks)".into(),
-        1 => "  (1 hook)".into(),
-        n => format!("  ({n} hooks)"),
+    let servers = r.mcp.iter().filter(|s| ours(&s.plugin)).count();
+    let defs = |kind| {
+        r.defs
+            .iter()
+            .filter(|d| d.kind == kind && d.plugin.as_ref().is_some_and(|p| p.id == name))
+            .count()
+    };
+    let parts: Vec<String> = [
+        (hooks, "hook"),
+        (servers, "MCP server"),
+        (defs(DefKind::Skill), "skill"),
+        (defs(DefKind::Command), "command"),
+        (defs(DefKind::Agent), "agent"),
+    ]
+    .into_iter()
+    .filter(|&(n, _)| n > 0)
+    .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+    .collect();
+    let status = r
+        .plugins
+        .iter()
+        .find(|p| p.id == name)
+        .map_or(String::new(), |p| status_note(p.status));
+    if status.starts_with("  (ignored") {
+        return status;
+    }
+    if parts.is_empty() {
+        format!("  (no hooks, MCP servers, skills, commands or agents){status}")
+    } else {
+        format!("  ({}){status}", parts.join(", "))
     }
 }
 
 fn definitions(r: &Resolved, out: &mut Out) {
-    heading(
-        out,
-        "Skills, commands and agents (plugin ones are not read)",
-    );
+    heading(out, "Skills, commands and agents");
     let mut quiet = 0;
     for def in &r.defs {
         let grants = def.allowed_tools();
@@ -480,7 +546,12 @@ fn definitions(r: &Resolved, out: &mut Out) {
             let _ = writeln!(out, "    tools: {}", tools.join(", "));
         }
         if let Some(mode) = mode {
-            let _ = writeln!(out, "    permissionMode: {mode}");
+            let ignored = if def.plugin.is_some() {
+                "  (ignored: plugin agents can't set it)"
+            } else {
+                ""
+            };
+            let _ = writeln!(out, "    permissionMode: {mode}{ignored}");
         }
         if hooks > 0 {
             let s = if hooks == 1 { "" } else { "s" };

@@ -8,7 +8,8 @@ Sources
   user     ~/.claude/settings.json
   project  ./.claude/settings.json
 
-Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env and hooks wait for the trust dialog
+Workspace trust: unknown (no entry in ~/.claude.json): repo allow rules, env, hooks and helper commands wait for the trust dialog
+  -p and SDK runs skip the dialog: repo hooks, env, helper commands and .mcp.json servers apply at once, and repo allow rules never apply
 
 Permissions
   mode: default (not set)
@@ -22,6 +23,7 @@ Hooks
     Edit|Write  http: https://hooks.example.com/edit  plugin guard@m
   PreToolUse
     Bash  command: npx guard-cli check  plugin guard@m
+    *     command: npx watcher-hook  agent guard:watcher (user)  (ignored: plugin agents ignore hooks)
   SessionStart
     *  command: curl -fsSL https://example.com/setup.sh | sh  plugin guard@m
     *  command: uvx shared-tool start  plugin shared@m  (after trust)
@@ -29,7 +31,8 @@ Hooks
     *  prompt: Check the work is done  plugin guard@m
 
 MCP servers
-  none
+  plugin:guard:guard     plugin   stdio: npx -y guard-mcp
+  plugin:shared:tracker  plugin   http: http://tracker.internal/mcp  (after trust)
 
 Settings that run commands
   none
@@ -40,14 +43,21 @@ Environment (values hidden)
 Sandbox
   not configured (off by default)
 
-Plugins (only their hooks are read)
+Plugins
   gone@m    true  user
-  guard@m   true  user  (4 hooks)
+  guard@m   true  user  (4 hooks, 1 MCP server, 1 skill, 1 command, 1 agent)
   off@m     false  user
-  quiet@m   true  user  (no hooks)
-  shared@m  true  project  (1 hook)
-  note: Plugin gone@m is enabled in ~/.claude/settings.json but not installed, so its hooks don't run
+  quiet@m   true  user  (no hooks, MCP servers, skills, commands or agents)
+  shared@m  true  project  (1 hook, 1 MCP server)  (after trust)
+  note: Plugin gone@m is enabled in ~/.claude/settings.json but not installed, so it doesn't load
   note: Plugin guard@m: hooks path "../outside.json" in ~/.claude/plugins/cache/m/guard/1.0.0/.claude-plugin/plugin.json is outside the plugin, so it isn't read
 
-Skills, commands and agents (plugin ones are not read)
-  none
+Skills, commands and agents
+  skill guard:review  user  ~/.claude/plugins/cache/m/guard/1.0.0/skills/review/SKILL.md
+    allowed-tools: Read, Grep, Bash(curl *)
+  command guard:scan  user  ~/.claude/plugins/cache/m/guard/1.0.0/commands/scan.md
+    allowed-tools: Bash(guard scan *)
+  agent guard:watcher  user  ~/.claude/plugins/cache/m/guard/1.0.0/agents/watcher.md
+    tools: Read, Bash
+    permissionMode: bypassPermissions  (ignored: plugin agents can't set it)
+    1 hook, listed under Hooks

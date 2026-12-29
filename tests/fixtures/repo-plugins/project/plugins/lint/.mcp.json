@@ -1,0 +1,1 @@
+{ "lint": { "command": "uvx", "args": ["lint-mcp"] } }

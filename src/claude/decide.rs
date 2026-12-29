@@ -5,6 +5,9 @@
 //! part (including commands nested in substitutions) decides, while allow
 //! needs every part to match an allow rule.
 
+use std::path::PathBuf;
+
+use super::load::Scope;
 use super::permission::{PathContext, PermissionRule, ToolCall};
 use super::resolve::{Resolved, Status};
 use super::shell;
@@ -54,24 +57,30 @@ struct Candidate {
     rule: PermissionRule,
     text: String,
     src: SrcId,
+    ctx: PathContext,
 }
 
-/// Directories path rules resolve against for this project.
-pub fn path_context(r: &Resolved) -> PathContext {
-    // Unverified: `/path` rules from user settings resolve against the
-    // project too, the same as project and local files.
+/// Directories path rules from `src` resolve against: `/path` in user
+/// settings means `~/.claude/path`, in project and local settings
+/// `<project>/path`. Unverified: assumes managed settings anchor at the
+/// project too, as the docs don't say.
+pub fn path_context(r: &Resolved, src: Option<SrcId>) -> PathContext {
+    let user = src.is_some_and(|s| r.scope(s) == Scope::User);
     PathContext {
         home: r.paths.home.clone(),
         cwd: r.paths.project.clone(),
-        source_root: r.paths.project.clone(),
+        source_root: if user {
+            r.paths.config_dir.clone()
+        } else {
+            r.paths.project.clone()
+        },
     }
 }
 
 pub fn decide(r: &Resolved, call: &ToolCall) -> Verdict {
-    let ctx = path_context(r);
     let (active, pending) = rules(r);
-    let mut verdict = evaluate(&active, call, &ctx);
-    let later = evaluate(&pending, call, &ctx);
+    let mut verdict = evaluate(&active, call);
+    let later = evaluate(&pending, call);
     verdict.after_trust = later.matches;
     verdict
 }
@@ -89,17 +98,29 @@ fn rules(r: &Resolved) -> (Lists, Lists) {
             let Some(rule) = PermissionRule::parse(text) else {
                 continue;
             };
-            let status = r.best_status(&item.srcs, &key);
-            let target = match status {
-                Status::Active => &mut active,
-                Status::AfterTrust => &mut pending,
-                Status::Ignored(_) => continue,
-            };
-            target.0[i].push(Candidate {
-                rule,
-                text: text.to_string(),
-                src: item.srcs[0],
-            });
+            // The same rule text in user and project settings can name
+            // different paths, so each anchor gets its own candidate.
+            let mut groups: Vec<(PathBuf, Vec<SrcId>)> = Vec::new();
+            for &src in &item.srcs {
+                let root = path_context(r, Some(src)).source_root;
+                match groups.iter_mut().find(|(g, _)| *g == root) {
+                    Some((_, srcs)) => srcs.push(src),
+                    None => groups.push((root, vec![src])),
+                }
+            }
+            for (_, srcs) in groups {
+                let target = match r.best_status(&srcs, &key) {
+                    Status::Active => &mut active,
+                    Status::AfterTrust => &mut pending,
+                    Status::Ignored(_) => continue,
+                };
+                target.0[i].push(Candidate {
+                    rule: rule.clone(),
+                    text: text.to_string(),
+                    src: srcs[0],
+                    ctx: path_context(r, Some(srcs[0])),
+                });
+            }
         }
     }
     (active, pending)
@@ -110,7 +131,7 @@ const LISTS: [&str; 3] = ["deny", "ask", "allow"];
 #[derive(Default)]
 struct Lists([Vec<Candidate>; 3]);
 
-fn evaluate(lists: &Lists, call: &ToolCall, ctx: &PathContext) -> Verdict {
+fn evaluate(lists: &Lists, call: &ToolCall) -> Verdict {
     let mut verdict = Verdict {
         decision: Decision::NoRule,
         matches: Vec::new(),
@@ -128,7 +149,8 @@ fn evaluate(lists: &Lists, call: &ToolCall, ctx: &PathContext) -> Verdict {
         let parts = shell::simple_commands(command, true);
         for (i, decision) in [(0, Decision::Deny), (1, Decision::Ask)] {
             for part in &parts {
-                if let Some(c) = lists.0[i].iter().find(|c| c.rule.matches_command(part)) {
+                let seen = shell::strip_for_deny(part);
+                if let Some(c) = lists.0[i].iter().find(|c| c.rule.matches_command(&seen)) {
                     verdict.decision = decision;
                     verdict.matches.push(found(c, LISTS[i], Some(part)));
                     return verdict;
@@ -154,7 +176,10 @@ fn evaluate(lists: &Lists, call: &ToolCall, ctx: &PathContext) -> Verdict {
         (1, Decision::Ask),
         (2, Decision::Allow),
     ] {
-        if let Some(c) = lists.0[i].iter().find(|c| c.rule.matches_call(call, ctx)) {
+        if let Some(c) = lists.0[i]
+            .iter()
+            .find(|c| c.rule.matches_call(call, &c.ctx))
+        {
             verdict.decision = decision;
             verdict.matches.push(found(c, LISTS[i], None));
             return verdict;
