@@ -1,6 +1,7 @@
 //! Fixture helpers: each fixture directory holds `home/`, `project/` and an
 //! optional `managed/` tree. `$PROJECT` in `home/.claude.json` is replaced
-//! with the copied project's absolute path.
+//! with the copied project's absolute path, and `$HOME` in
+//! `home/.claude/plugins/installed_plugins.json` with the copied home's.
 
 use std::fs;
 use std::path::Path;
@@ -32,11 +33,18 @@ pub fn run(fixture: &str, f: impl Fn(&Paths) -> String) -> String {
     let home = root.join("home");
     let project = root.join("project");
     fs::create_dir_all(&project).unwrap();
-    let state = home.join(".claude.json");
-    if state.exists() {
-        let text = fs::read_to_string(&state).unwrap();
-        fs::write(&state, text.replace("$PROJECT", project.to_str().unwrap())).unwrap();
-    }
+    let fill = |file: &Path, var: &str, dir: &Path| {
+        if file.exists() {
+            let text = fs::read_to_string(file).unwrap();
+            fs::write(file, text.replace(var, dir.to_str().unwrap())).unwrap();
+        }
+    };
+    fill(&home.join(".claude.json"), "$PROJECT", &project);
+    fill(
+        &home.join(".claude/plugins/installed_plugins.json"),
+        "$HOME",
+        &home,
+    );
 
     // Keep home private so state-file permission rules don't depend on umask.
     #[cfg(unix)]

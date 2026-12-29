@@ -39,5 +39,5 @@ Environment (values hidden)
 Sandbox
   not configured (off by default)
 
-Plugins (hooks and MCP servers from plugins are not read yet)
+Plugins (only their hooks are read)
   none

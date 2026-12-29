@@ -5,6 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::decide::path_context;
+use super::hooks::{Handler, Origin};
 use super::mcp::{McpScope, McpServer, McpStatus};
 use super::permission::{PathContext, PermissionRule, ToolCall};
 use super::resolve::{COMMAND_SETTINGS, Resolved, Status};
@@ -675,97 +676,50 @@ pub static HOOK_PIPE_TO_SHELL: Rule = Rule {
     fix: "Install the tool ahead of time, or commit the script and check it before it runs",
 };
 
-/// One hook handler and the group that defines it.
-struct Hook<'a> {
-    event: &'a str,
-    matcher: String,
-    handler: &'a Value,
-    group: &'a Item,
-}
-
-impl Hook<'_> {
-    /// `command` (the default) or `http`; prompt and agent hooks run no code.
-    fn target(&self) -> Option<(&'static str, &str)> {
-        let kind = self
-            .handler
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("command");
-        let key = match kind {
-            "command" => "command",
-            "http" => "url",
-            _ => return None,
-        };
-        Some((key, self.handler.get(key)?.as_str()?))
-    }
-}
-
-fn hook_handlers(r: &Resolved) -> Vec<Hook<'_>> {
-    let Some(Node::Object(events)) = r.settings.get("hooks") else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (event, node) in events {
-        let Node::List(groups) = node else { continue };
-        for group in groups {
-            let matcher = group.value.get("matcher").map(text).unwrap_or_default();
-            let matcher = if matcher.is_empty() {
-                "*".into()
-            } else {
-                matcher
-            };
-            let handlers = group.value.get("hooks").and_then(Value::as_array);
-            for handler in handlers.into_iter().flatten() {
-                out.push(Hook {
-                    event,
-                    matcher: matcher.clone(),
-                    handler,
-                    group,
-                });
-            }
-        }
-    }
-    out
-}
-
 fn hooks(r: &Resolved, out: &mut Vec<Finding>) {
-    for hook in hook_handlers(r) {
-        let Some((src, note)) = effective_srcs(r, hook.group, "hooks") else {
-            continue;
+    for hook in &r.hooks {
+        let note = match hook.status {
+            Status::Active => "",
+            Status::AfterTrust => AFTER_TRUST,
+            Status::Ignored(_) => continue,
         };
-        let Some((key, target)) = hook.target() else {
-            continue;
+        let (key, target) = match &hook.handler {
+            Handler::Command(command) => ("command", command),
+            Handler::Http(url) => ("url", url),
+            Handler::Other { .. } => continue,
         };
-        let place = format!("{} {}", hook.event, hook.matcher);
+        let place = match &hook.origin {
+            Origin::Plugin { id, .. } => format!("{} {} (plugin {id})", hook.event, hook.matcher),
+            Origin::Settings { .. } => format!("{} {}", hook.event, hook.matcher),
+        };
         let key_path = format!("hooks.{}", hook.event);
+        let at = |f: Finding| f.at(&hook.path, key_path.clone());
         if key == "command" {
             for pkg in shell::simple_commands(target, true)
                 .iter()
                 .filter_map(|c| command_package(c))
             {
-                out.push(
-                    Finding::new(&HOOK_UNPINNED_PACKAGE, format!("{place}: {pkg}{note}"))
-                        .at(path(r, src), key_path.clone()),
-                );
+                out.push(at(Finding::new(
+                    &HOOK_UNPINNED_PACKAGE,
+                    format!("{place}: {pkg}{note}"),
+                )));
             }
         }
         if key == "command" && runs_download(target) {
-            out.push(
-                Finding::new(
-                    &HOOK_PIPE_TO_SHELL,
-                    format!("{place}: {}{note}", short(target)),
-                )
-                .at(path(r, src), key_path.clone()),
-            );
+            out.push(at(Finding::new(
+                &HOOK_PIPE_TO_SHELL,
+                format!("{place}: {}{note}", short(target)),
+            )));
         }
-        if r.scope(src).is_repo() {
-            out.push(
-                Finding::new(
+        // Only hooks written in repo files count: a plugin that repo
+        // settings enable must already be installed on this machine.
+        if let Origin::Settings { src, .. } = hook.origin {
+            if r.scope(src).is_repo() {
+                out.push(at(Finding::new(
                     &REPO_HOOK,
                     format!("{place}: {key} {}{note}", short(target)),
-                )
-                .at(path(r, src), key_path),
-            );
+                )));
+            }
         }
     }
 }

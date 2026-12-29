@@ -4,7 +4,7 @@
 
 **Reports what a coding agent's configuration lets it do without asking, and the file that allows it.**
 
-Rust 1.85+ · Linux and macOS · MIT license · supports Claude Code; Codex and Cursor not yet; plugin contents are not read
+Rust 1.85+ · Linux and macOS · MIT license · supports Claude Code; Codex and Cursor not yet; only hooks are read from plugins
 
 [![CI](https://github.com/cdvel/harness-blast-radius/actions/workflows/ci.yml/badge.svg)](https://github.com/cdvel/harness-blast-radius/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/cdvel/harness-blast-radius)](https://github.com/cdvel/harness-blast-radius/releases/latest)
 

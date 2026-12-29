@@ -174,3 +174,8 @@ fn baseline_accepts_known_findings() {
         "kept [\"repo-hook\", \"repo-hook\"]\naccepted 15\nstale 1"
     );
 }
+
+#[test]
+fn plugins_regular() {
+    insta::assert_snapshot!(audit("plugins", Persona::Regular));
+}

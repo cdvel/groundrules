@@ -12,6 +12,9 @@ pub struct Paths {
     pub claude_json: PathBuf,
     /// Directory holding `managed-settings.json` and `managed-mcp.json`.
     pub managed_dir: PathBuf,
+    /// Plugins root with `installed_plugins.json` and the installed copies:
+    /// `<config_dir>/plugins`, or `$CLAUDE_CODE_PLUGIN_CACHE_DIR` when set.
+    pub plugins_dir: PathBuf,
     /// The project being audited (the session's working directory).
     pub project: PathBuf,
 }
@@ -25,6 +28,12 @@ impl Paths {
             paths.config_dir = PathBuf::from(dir);
             // Unverified: assumes .claude.json moves into CLAUDE_CONFIG_DIR too.
             paths.claude_json = paths.config_dir.join(".claude.json");
+            paths.plugins_dir = paths.config_dir.join("plugins");
+        }
+        if let Some(dir) =
+            std::env::var_os("CLAUDE_CODE_PLUGIN_CACHE_DIR").filter(|d| !d.is_empty())
+        {
+            paths.plugins_dir = PathBuf::from(dir);
         }
         Ok(paths)
     }
@@ -38,6 +47,7 @@ impl Paths {
             home: home.to_path_buf(),
             config_dir: home.join(".claude"),
             claude_json: home.join(".claude.json"),
+            plugins_dir: home.join(".claude/plugins"),
             managed_dir: managed_dir.unwrap_or_else(default_managed_dir),
             project,
         })

@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "plugins": {
+    "guard@m": [{ "scope": "user", "installPath": "$HOME/.claude/plugins/cache/m/guard/1.0.0", "version": "1.0.0" }],
+    "quiet@m": [{ "scope": "user", "installPath": "$HOME/.claude/plugins/cache/m/quiet/1.0.0", "version": "1.0.0" }],
+    "shared@m": [{ "scope": "user", "installPath": "$HOME/.claude/plugins/cache/m/shared/1.0.0", "version": "1.0.0" }],
+    "off@m": [{ "scope": "user", "installPath": "$HOME/.claude/plugins/cache/m/off/1.0.0", "version": "1.0.0" }]
+  }
+}
