@@ -4,8 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use harness_blast_radius::claude::resolve::{Status, Trust};
-use harness_blast_radius::claude::{self, Paths, Resolved};
+use groundrules::claude::resolve::{Status, Trust};
+use groundrules::claude::{self, Paths, Resolved};
 use serde_json::{Value, json};
 
 fn write(path: &Path, text: &str) {

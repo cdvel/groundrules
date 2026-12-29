@@ -3,7 +3,7 @@
 The action audits the repository's Claude Code configuration in CI and fails the job when risky settings remain after the baseline.
 
 ```yaml
-name: harness-blast
+name: groundrules
 on: [push, pull_request]
 jobs:
   audit:
@@ -15,9 +15,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cdvel/harness-blast-radius@v0.2.0 # pin to the release commit SHA
+      - uses: cdvel/groundrules@v0.2.0 # pin to the release commit SHA
         with:
-          baseline: .harness-blast-baseline.json
+          baseline: .groundrules-baseline.json
           upload-sarif: "true"
 ```
 
@@ -28,10 +28,10 @@ jobs:
 | `path` | `.` | Project directory to audit |
 | `persona` | `regular` | `regular`, `pedantic` or `auditor` |
 | `baseline` | none | Baseline file of accepted findings, see [rules.md](rules.md#baseline) |
-| `sarif-file` | `harness-blast.sarif` | Where the SARIF report is written |
+| `sarif-file` | `groundrules.sarif` | Where the SARIF report is written |
 | `upload-sarif` | `false` | Upload the report to GitHub code scanning; the job needs `security-events: write` |
 | `fail-on-findings` | `true` | Fail when findings remain after the baseline |
-| `install` | `true` | Download the release binary; `false` uses `harness-blast` from `PATH` |
+| `install` | `true` | Download the release binary; `false` uses `groundrules` from `PATH` |
 | `version` | the action's release | Release to install |
 | `token` | `github.token` | Token for downloading the release and its attestation |
 

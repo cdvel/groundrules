@@ -1,12 +1,12 @@
 [package]
-name = "harness-blast-radius"
+name = "groundrules"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
 
 [[bin]]
-name = "harness-blast"
+name = "groundrules"
 path = "src/main.rs"
 
 [dependencies]

@@ -4,9 +4,9 @@
 use std::fs;
 use std::path::Path;
 
-use harness_blast_radius::claude::hooks::{Handler, Hook};
-use harness_blast_radius::claude::resolve::Status;
-use harness_blast_radius::claude::{self, Paths};
+use groundrules::claude::hooks::{Handler, Hook};
+use groundrules::claude::resolve::Status;
+use groundrules::claude::{self, Paths};
 use serde_json::{Value, json};
 
 /// Settings for each scope; `null` leaves the file out.

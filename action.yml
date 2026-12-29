@@ -1,4 +1,4 @@
-name: harness-blast
+name: groundrules
 description: Audit what a repository's Claude Code configuration lets Claude Code do without asking
 author: cdvel
 branding:
@@ -17,7 +17,7 @@ inputs:
     default: ""
   sarif-file:
     description: Where to write the SARIF report
-    default: harness-blast.sarif
+    default: groundrules.sarif
   upload-sarif:
     description: Upload the SARIF report to GitHub code scanning (needs security-events write)
     default: "false"
@@ -25,7 +25,7 @@ inputs:
     description: Fail the step when findings remain after the baseline
     default: "true"
   install:
-    description: Download and verify the release binary; false uses harness-blast from PATH
+    description: Download and verify the release binary; false uses groundrules from PATH
     default: "true"
   version:
     description: Release to install
@@ -45,7 +45,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install harness-blast
+    - name: Install groundrules
       id: install
       if: inputs.install == 'true'
       shell: bash
@@ -61,11 +61,11 @@ runs:
           Linux/ARM64) target=aarch64-unknown-linux-musl ;;
           macOS/X64) target=x86_64-apple-darwin ;;
           macOS/ARM64) target=aarch64-apple-darwin ;;
-          *) echo "::error::harness-blast has no binary for $RUNNER_OS_NAME/$RUNNER_ARCH_NAME"; exit 1 ;;
+          *) echo "::error::groundrules has no binary for $RUNNER_OS_NAME/$RUNNER_ARCH_NAME"; exit 1 ;;
         esac
-        repo=cdvel/harness-blast-radius
-        archive="harness-blast-$target.tar.gz"
-        dir="$RUNNER_TEMP/harness-blast"
+        repo=cdvel/groundrules
+        archive="groundrules-$target.tar.gz"
+        dir="$RUNNER_TEMP/groundrules"
         mkdir -p "$dir"
         gh release download "v$VERSION" --repo "$repo" --pattern "$archive" --dir "$dir" --clobber
         # Only run a binary built from that tag by this repository's release workflow.
@@ -73,7 +73,7 @@ runs:
           --signer-workflow "$repo/.github/workflows/release.yml" \
           --source-ref "refs/tags/v$VERSION" > /dev/null
         tar xzf "$dir/$archive" -C "$dir"
-        echo "bin=$dir/harness-blast-$target/harness-blast" >> "$GITHUB_OUTPUT"
+        echo "bin=$dir/groundrules-$target/groundrules" >> "$GITHUB_OUTPUT"
 
     - name: Audit
       id: audit
@@ -83,13 +83,13 @@ runs:
         PERSONA: ${{ inputs.persona }}
         BASELINE: ${{ inputs.baseline }}
         SARIF_FILE: ${{ inputs.sarif-file }}
-        BIN: ${{ steps.install.outputs.bin || 'harness-blast' }}
+        BIN: ${{ steps.install.outputs.bin || 'groundrules' }}
       run: |
         # bash runs with -e; the exit codes are handled below.
         set +e -uo pipefail
         # Audit the repository alone: the runner's home and managed policy
         # are not what the repository adds.
-        empty="$RUNNER_TEMP/harness-blast-empty"
+        empty="$RUNNER_TEMP/groundrules-empty"
         mkdir -p "$empty/home" "$empty/managed"
         unset CLAUDE_CONFIG_DIR
         args=(audit "$AUDIT_PATH" --persona "$PERSONA" --managed-dir "$empty/managed")
@@ -114,7 +114,7 @@ runs:
       uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
         sarif_file: ${{ inputs.sarif-file }}
-        category: harness-blast
+        category: groundrules
 
     - name: Fail on findings
       if: inputs.fail-on-findings == 'true' && steps.audit.outputs.exit-code != '0'
@@ -122,5 +122,5 @@ runs:
       env:
         CODE: ${{ steps.audit.outputs.exit-code }}
       run: |
-        echo "::error::harness-blast found risky Claude Code settings (exit $CODE)"
+        echo "::error::groundrules found risky Claude Code settings (exit $CODE)"
         exit "$CODE"

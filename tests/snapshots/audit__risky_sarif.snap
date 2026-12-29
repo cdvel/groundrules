@@ -362,8 +362,8 @@ expression: "machine(\"risky\", true)"
       ],
       "tool": {
         "driver": {
-          "informationUri": "https://github.com/cdvel/harness-blast-radius",
-          "name": "harness-blast",
+          "informationUri": "https://github.com/cdvel/groundrules",
+          "name": "groundrules",
           "rules": [
             {
               "defaultConfiguration": {
@@ -372,7 +372,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Replace with specific rules such as Bash(npm run test *)"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "broad-shell-allow",
               "properties": {
                 "precision": "high",
@@ -392,7 +392,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Use default or acceptEdits, run bypass mode only inside a sandbox or container, or set permissions.disableBypassPermissionsMode to \"disable\""
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "bypass-default-mode",
               "properties": {
                 "precision": "high",
@@ -412,7 +412,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Remove it from the repo; set a gateway or proxy in user or managed settings if you use one"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "repo-env-redirect",
               "properties": {
                 "precision": "high",
@@ -432,7 +432,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Remove it from the repo; set custom certificates in user or managed settings if you need them"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "repo-env-tls",
               "properties": {
                 "precision": "high",
@@ -452,7 +452,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: List the specific directories the project needs"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "broad-additional-directory",
               "properties": {
                 "precision": "high",
@@ -472,7 +472,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Scope the rule to paths, domains or specific MCP tools"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "broad-allow",
               "properties": {
                 "precision": "high",
@@ -492,7 +492,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Pin an exact version, e.g. npx -y pkg@1.2.3 or uvx pkg==1.2.3"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "hook-unpinned-package",
               "properties": {
                 "precision": "medium",
@@ -512,7 +512,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Allow specific scripts or subcommands instead of the interpreter or tool itself"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "interpreter-allow",
               "properties": {
                 "precision": "medium",
@@ -532,7 +532,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Review the command; move it to user settings if you want it, or remove it from the repo"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "repo-command-setting",
               "properties": {
                 "precision": "high",
@@ -552,7 +552,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Review what the hook runs; move it to user settings if you want it, or remove it from the repo"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "repo-hook",
               "properties": {
                 "precision": "high",
@@ -572,7 +572,7 @@ expression: "machine(\"risky\", true)"
               "help": {
                 "text": "Fix: Rewrite as Bash(prefix *), e.g. Bash(rm *)"
               },
-              "helpUri": "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md",
+              "helpUri": "https://github.com/cdvel/groundrules/blob/main/docs/rules.md",
               "id": "unsupported-rule-syntax",
               "properties": {
                 "precision": "high",

@@ -29,7 +29,7 @@ terms:
 
 ### Run each rule against synthetic probe calls (chosen)
 
-Build calls no real config names (`harness-blast-radius-probe`) and see whether the rule matches them: a rule that matches both the probe and `rm -rf <probe>` approves every command, one that matches a synthetic Edit, Write, WebFetch or MCP call approves a whole tool, and one that matches `<interpreter> <probe>` approves an interpreter (`src/claude/rules.rs:917-945`). Its supporters would say it reuses the exact semantics Claude Code is modeled with, so `Bash(python3 manage.py test)` is not flagged while `Bash(/usr/bin/env *)` is (`docs/rules.md`).
+Build calls no real config names (`groundrules-probe`) and see whether the rule matches them: a rule that matches both the probe and `rm -rf <probe>` approves every command, one that matches a synthetic Edit, Write, WebFetch or MCP call approves a whole tool, and one that matches `<interpreter> <probe>` approves an interpreter (`src/claude/rules.rs:917-945`). Its supporters would say it reuses the exact semantics Claude Code is modeled with, so `Bash(python3 manage.py test)` is not flagged while `Bash(/usr/bin/env *)` is (`docs/rules.md`).
 
 ### Pattern-match the rule text
 

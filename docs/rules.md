@@ -62,8 +62,8 @@ Allow and deny rules are checked with the same matcher `why` uses, not by compar
 A baseline lists findings you have reviewed and accepted, so CI fails only on new ones.
 
 ```sh
-harness-blast audit --write-baseline .harness-blast-baseline.json   # accept everything found now
-harness-blast audit --baseline .harness-blast-baseline.json         # report only what is not in it
+groundrules audit --write-baseline .groundrules-baseline.json   # accept everything found now
+groundrules audit --baseline .groundrules-baseline.json         # report only what is not in it
 ```
 
 `--write-baseline` writes the findings the persona shows, each with an empty `reason` to fill in, and exits 0. An entry matches on `rule`, `path` (`./` for the project, `~/` for home), `key` and `detail`; the "applies after workspace trust" note is left out, so a baseline written in a trusted checkout also matches in CI. Accepted findings are counted in the summary and left out of JSON and SARIF findings. Entries that match nothing are reported so they can be removed. A baseline that cannot be read or parsed exits 1.

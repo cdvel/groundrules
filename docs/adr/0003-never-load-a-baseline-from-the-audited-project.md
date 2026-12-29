@@ -32,7 +32,7 @@ CI should fail only on new findings, so teams need a way to accept the ones they
 
 ### Auto-discover a baseline file in the project
 
-Look for a conventional file such as `.harness-blast-baseline.json` in the audited directory. Its supporters would say it needs no flag and behaves like other linters' ignore files. It loses because a cloned repository could ship a baseline accepting its own hook or `env` redirect, and the audit run before the trust decision would report nothing.
+Look for a conventional file such as `.groundrules-baseline.json` in the audited directory. Its supporters would say it needs no flag and behaves like other linters' ignore files. It loses because a cloned repository could ship a baseline accepting its own hook or `env` redirect, and the audit run before the trust decision would report nothing.
 
 ### Suppress findings inside the settings files
 

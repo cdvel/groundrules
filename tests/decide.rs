@@ -2,8 +2,8 @@ mod common;
 
 use std::fmt::Write;
 
-use harness_blast_radius::claude::{self, decide::decide, permission::ToolCall};
-use harness_blast_radius::style::Style;
+use groundrules::claude::{self, decide::decide, permission::ToolCall};
+use groundrules::style::Style;
 
 /// Decision and deciding rules for each call, one line per call.
 fn decisions(fixture: &str, calls: &[&str]) -> String {

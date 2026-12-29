@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use harness_blast_radius::claude::frontmatter::DefKind;
-use harness_blast_radius::claude::resolve::Status;
-use harness_blast_radius::claude::{self, Paths, Resolved};
+use groundrules::claude::frontmatter::DefKind;
+use groundrules::claude::resolve::Status;
+use groundrules::claude::{self, Paths, Resolved};
 use serde_json::{Value, json};
 
 fn write(path: &Path, text: &str) {

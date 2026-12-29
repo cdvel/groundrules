@@ -1,6 +1,6 @@
 # Claude Code behavior modeled
 
-`harness-blast-radius` follows the Claude Code documentation. Assumptions not yet confirmed against Claude Code itself are marked `Unverified` in the source.
+`groundrules` follows the Claude Code documentation. Assumptions not yet confirmed against Claude Code itself are marked `Unverified` in the source.
 
 ## Sources
 

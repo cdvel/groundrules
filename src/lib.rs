@@ -1,4 +1,4 @@
-//! harness-blast-radius: audit what a coding harness such as Claude Code may do
+//! groundrules: audit what a coding harness such as Claude Code may do
 //! without asking.
 //!
 //! The only adapter so far is Claude Code (`claude`). It reads config files,
