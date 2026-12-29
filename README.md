@@ -1,22 +1,22 @@
 <div align="center">
 
-# harness-blast-radius
+# groundrules
 
 **Reports what a coding agent's configuration lets it do without asking, and the file that allows it.**
 
 Rust 1.85+ · Linux and macOS · MIT license · supports Claude Code; Codex and Cursor not yet
 
-[![CI](https://github.com/cdvel/harness-blast-radius/actions/workflows/ci.yml/badge.svg)](https://github.com/cdvel/harness-blast-radius/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/cdvel/harness-blast-radius)](https://github.com/cdvel/harness-blast-radius/releases/latest)
+[![CI](https://github.com/cdvel/groundrules/actions/workflows/ci.yml/badge.svg)](https://github.com/cdvel/groundrules/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/cdvel/groundrules)](https://github.com/cdvel/groundrules/releases/latest)
 
 [Uses](#uses) · [Install](#install) · [Commands](#commands) · [Tests](#tests) · [Architecture](docs/ARCHITECTURE.md) · [Rules](docs/rules.md)
 
 </div>
 
-![harness-blast audit reporting a hook that pipes a download into sh, a plaintext MCP credential, an interpreter allow rule and a repository hook](docs/audit.svg)
+![groundrules audit reporting a hook that pipes a download into sh, a plaintext MCP credential, an interpreter allow rule and a repository hook](docs/audit.svg)
 
 You clone a repository, open Claude Code, and it asks whether you trust the folder. If you say yes, the repository's settings take effect. A hook in them can run a downloaded script every time a session starts. An allow rule such as `Bash(python3 *)` lets Python read the `.env` file the same settings deny to Claude Code's file tools. No single settings file tells you this, because rules merge across files and some only apply after you trust the folder.
 
-`harness-blast-radius` reads every file Claude Code reads, merges them the way Claude Code does, and reports what it can run, read, edit and fetch without asking. The harness is the program that runs the model's tool calls. The blast radius is how far its configuration lets it reach: `audit` reports that, and `why` traces one call to the rule that lets it through. It only reads files; nothing is executed.
+`groundrules` reads every file Claude Code reads, merges them the way Claude Code does, and reports what it can run, read, edit and fetch without asking. The harness is the program that runs the model's tool calls. The blast radius is how far its configuration lets it reach: `audit` reports that, and `why` traces one call to the rule that lets it through. It only reads files; nothing is executed.
 
 > [!IMPORTANT]
 > Every command runs over one resolved configuration: scopes merged, workspace trust applied, ignored values dropped, permission rules matched as Claude Code matches them. A finding names the file it came from.
@@ -28,26 +28,26 @@ You clone a repository, open Claude Code, and it asks whether you trust the fold
 - **Test a managed policy.** Point `--managed-dir` at a policy before you roll it out.
 - **Find why a call is allowed.** `why` names the rule and file that decide it.
 
-In October 2026 a GitHub code search for `.claude/settings.json` files with a `permissions` key returned 60 repositories. `harness-blast audit` on them reported that 3 approve every shell command once trusted, 12 approve an interpreter or network tool such as `python *` or `curl:*`, 12 define hooks, 2 approve every MCP server their `.mcp.json` defines, and 1 has a trailing comma, so Claude Code ignores the whole file, deny rules included.
+In October 2026 a GitHub code search for `.claude/settings.json` files with a `permissions` key returned 60 repositories. `groundrules audit` on them reported that 3 approve every shell command once trusted, 12 approve an interpreter or network tool such as `python *` or `curl:*`, 12 define hooks, 2 approve every MCP server their `.mcp.json` defines, and 1 has a trailing comma, so Claude Code ignores the whole file, deny rules included.
 
 ## Install
 
 ```sh
-curl -fsSLO https://github.com/cdvel/harness-blast-radius/releases/latest/download/harness-blast-x86_64-unknown-linux-musl.tar.gz
-tar xzf harness-blast-x86_64-unknown-linux-musl.tar.gz
-install harness-blast-x86_64-unknown-linux-musl/harness-blast ~/.local/bin/
+curl -fsSLO https://github.com/cdvel/groundrules/releases/latest/download/groundrules-x86_64-unknown-linux-musl.tar.gz
+tar xzf groundrules-x86_64-unknown-linux-musl.tar.gz
+install groundrules-x86_64-unknown-linux-musl/groundrules ~/.local/bin/
 ```
 
-Other targets are `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`. From source with Rust 1.85+: `cargo install --locked --git https://github.com/cdvel/harness-blast-radius`.
+Other targets are `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`. From source with Rust 1.85+: `cargo install --locked --git https://github.com/cdvel/groundrules`.
 
 ```sh
-harness-blast show                     # what Claude Code would load, and from which file
-harness-blast why "Read(~/.ssh/id_ed25519)"   # allow, ask or deny, and the deciding rule
-harness-blast audit --format sarif     # risky settings for GitHub code scanning
+groundrules show                     # what Claude Code would load, and from which file
+groundrules why "Read(~/.ssh/id_ed25519)"   # allow, ask or deny, and the deciding rule
+groundrules audit --format sarif     # risky settings for GitHub code scanning
 ```
 
 > [!TIP]
-> `harness-blast show` lists the files it loaded under Sources, or `none found`. On macOS, run `xattr -d com.apple.quarantine harness-blast` once if you downloaded the archive in a browser. `gh attestation verify <archive> --repo cdvel/harness-blast-radius` checks it was built by this repository's release workflow.
+> `groundrules show` lists the files it loaded under Sources, or `none found`. On macOS, run `xattr -d com.apple.quarantine groundrules` once if you downloaded the archive in a browser. `gh attestation verify <archive> --repo cdvel/groundrules` checks it was built by this repository's release workflow.
 
 ## Commands
 
@@ -141,9 +141,9 @@ Installs the release binary after checking its build attestation, audits the rep
 <summary><b>Example:</b> a workflow</summary>
 
 ```yaml
-- uses: cdvel/harness-blast-radius@v0.2.0 # pin to the release commit SHA
+- uses: cdvel/groundrules@v0.3.0 # pin to the release commit SHA
   with:
-    baseline: .harness-blast-baseline.json
+    baseline: .groundrules-baseline.json
     upload-sarif: "true"
 ```
 

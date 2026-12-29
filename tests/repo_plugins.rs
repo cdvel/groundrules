@@ -6,9 +6,9 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use harness_blast_radius::claude::mcp::McpStatus;
-use harness_blast_radius::claude::resolve::Status;
-use harness_blast_radius::claude::{self, Paths, Resolved};
+use groundrules::claude::mcp::McpStatus;
+use groundrules::claude::resolve::Status;
+use groundrules::claude::{self, Paths, Resolved};
 use serde_json::{Value, json};
 
 /// The `repo-plugins` fixture with `managed` settings, extra project

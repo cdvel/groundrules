@@ -1,9 +1,9 @@
 mod common;
 
-use harness_blast_radius::claude;
-use harness_blast_radius::finding::{Finding, Persona};
-use harness_blast_radius::report::{self, Counts};
-use harness_blast_radius::style::Style;
+use groundrules::claude;
+use groundrules::finding::{Finding, Persona};
+use groundrules::report::{self, Counts};
+use groundrules::style::Style;
 
 fn audit(fixture: &str, persona: Persona) -> String {
     common::run(fixture, |paths| {
@@ -127,7 +127,7 @@ fn readable_state_files() {
 
 #[test]
 fn baseline_accepts_known_findings() {
-    use harness_blast_radius::baseline::{self, Baseline};
+    use groundrules::baseline::{self, Baseline};
 
     let out = common::run("risky", |paths| {
         let resolved = claude::resolve(paths.clone());

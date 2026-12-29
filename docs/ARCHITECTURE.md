@@ -1,15 +1,15 @@
 ---
-title: harness-blast-radius architecture
+title: groundrules architecture
 generator: architecture-md 0.1.0
 generated: 2026-11-14
 level: comprehensive
-repository: https://github.com/cdvel/harness-blast-radius.git
+repository: https://github.com/cdvel/groundrules.git
 commit: 456e9f5e8046b4e240b8ea4fb87957d32d6c5b96
 commit_short: 456e9f5
 release_version: 0.2.0
 ---
 
-# harness-blast-radius architecture
+# groundrules architecture
 
 As of commit 456e9f5 (2026-11-14), level comprehensive.
 
@@ -33,7 +33,7 @@ Sections left out: Cloud services (no cloud provider is used), Data stores (the 
 
 ## Summary
 
-`harness-blast-radius` is a static analyzer for Claude Code configuration. It reads every file Claude Code reads (managed policy, user settings, the project's `.claude/` and `.mcp.json`, `~/.claude.json`), resolves them the way Claude Code does, and reports what Claude Code may run, read, edit or fetch without asking, with the file each value came from (`README.md:9-13`, `src/lib.rs:1-4`). It only reads files; nothing is executed (`README.md:13`).
+`groundrules` is a static analyzer for Claude Code configuration. It reads every file Claude Code reads (managed policy, user settings, the project's `.claude/` and `.mcp.json`, `~/.claude.json`), resolves them the way Claude Code does, and reports what Claude Code may run, read, edit or fetch without asking, with the file each value came from (`README.md:9-13`, `src/lib.rs:1-4`). It only reads files; nothing is executed (`README.md:13`).
 
 Users: a developer deciding whether to trust a cloned repository, and a CI pipeline that audits a repository's `.claude/` files on each pull request.
 
@@ -62,7 +62,7 @@ No ADR register exists. The reasons below come from code comments and docs.
 
 ### Stack at a glance
 
-Rust 2024 edition, minimum Rust 1.85 (`Cargo.toml:4-5`); one binary `harness-blast` (`Cargo.toml:8-10`); dependencies `anyhow`, `clap`, `serde_json` (`Cargo.toml:12-15`); GitHub Actions for CI and release.
+Rust 2024 edition, minimum Rust 1.85 (`Cargo.toml:4-5`); one binary `groundrules` (`Cargo.toml:8-10`); dependencies `anyhow`, `clap`, `serde_json` (`Cargo.toml:12-15`); GitHub Actions for CI and release.
 
 ### Environments
 
@@ -71,7 +71,7 @@ Rust 2024 edition, minimum Rust 1.85 (`Cargo.toml:4-5`); one binary `harness-bla
 | Developer machine | Release archive or `cargo install --locked --git ...` | `README.md:67-85` |
 | CI (this repository) | `ci.yml` on push to `main` and on pull requests | `.github/workflows/ci.yml:3-6` |
 | Release | Tag `v*` triggers builds for four targets and a GitHub release | `.github/workflows/release.yml:3-6`, `:23-32` |
-| Consumer CI | `uses: cdvel/harness-blast-radius@v0.2.0` composite action | `action.yml:45-47`, `docs/github-action.md:7-22` |
+| Consumer CI | `uses: cdvel/groundrules@v0.2.0` composite action | `action.yml:45-47`, `docs/github-action.md:7-22` |
 
 ## Diagrams
 
@@ -80,7 +80,7 @@ Rust 2024 edition, minimum Rust 1.85 (`Cargo.toml:4-5`); one binary `harness-bla
 ```
 +------------+  runs   +----------------------+  reads   +--------------------------------+
 | Developer  |-------->|                      |--------->| Claude Code config files       |
-+------------+         |  harness-blast       |          | (managed, user, project, ...)  |
++------------+         |  groundrules         |          | (managed, user, project, ...)  |
                        |  (CLI, src/main.rs)  |          +--------------------------------+
 +------------+  runs   |                      |  writes  +--------------------------------+
 | CI job     |-------->|                      |--------->| stdout: text, JSON, SARIF      |
@@ -104,13 +104,13 @@ The repository builds one deployable unit, the binary. The action wraps it for C
 ```
 +------------------------+  downloads   +--------------------------+
 | action.yml (composite) |------------->| GitHub release archive   |
-| shell steps            |  gh + attest | harness-blast-<target>   |
+| shell steps            |  gh + attest | groundrules-<target>     |
 +-----------+------------+              +--------------------------+
             | execs binary, HOME=empty
             v
 +--------------------------------------------------------+
-| harness-blast binary                                   |
-| src/main.rs -> library crate harness_blast_radius      |
+| groundrules binary                                     |
+| src/main.rs -> library crate groundrules               |
 +----------+------------------------------+--------------+
            | file reads (JSON)            | stdout / exit code
            v                              v
@@ -163,7 +163,7 @@ claude::Paths::detect -----> claude::load::load -----> claude::resolve::resolve
                                                                         v
                                         +----------------------------------------------+
                                         | consumer runner (Linux/macOS, x64/arm64)     |
-                                        | $RUNNER_TEMP/harness-blast/<archive>/bin     |
+                                        | $RUNNER_TEMP/groundrules/<archive>/bin       |
                                         +----------------------------------------------+
 ```
 
@@ -171,7 +171,7 @@ No server, container, database or cloud resource exists. Runtime is a short-live
 
 ## Components
 
-One Cargo package builds a library crate `harness_blast_radius` (`src/lib.rs`) and a binary `harness-blast` (`src/main.rs`). Concepts are named as the code names them; there is no glossary.
+One Cargo package builds a library crate `groundrules` (`src/lib.rs`) and a binary `groundrules` (`src/main.rs`). Concepts are named as the code names them; there is no glossary.
 
 ### CLI entry point
 
@@ -272,7 +272,7 @@ Types and helpers that are not specific to Claude Code.
 
 Severity, persona and the one-line report for each rule are in `docs/rules.md:5-35`. Each rule carries `severity`, `confidence`, `persona`, `summary`, `fix` (`src/finding.rs:54-61`).
 
-**Probe-based allow analysis.** `allow_risk` does not parse rule text for dangerous patterns. It runs the rule against synthetic calls built from `PROBE = "harness-blast-radius-probe"` (`src/claude/rules.rs:917`): a rule matching both `PROBE` and `rm -rf PROBE` is `broad-shell-allow`; one matching a synthetic Edit, Write, WebFetch or MCP call is `broad-allow`; one matching `<interpreter> PROBE` or `<interpreter> -c PROBE` for any of 25 names in `INTERPRETERS` (`:177-182`) is `interpreter-allow`.
+**Probe-based allow analysis.** `allow_risk` does not parse rule text for dangerous patterns. It runs the rule against synthetic calls built from `PROBE = "groundrules-probe"` (`src/claude/rules.rs:917`): a rule matching both `PROBE` and `rm -rf PROBE` is `broad-shell-allow`; one matching a synthetic Edit, Write, WebFetch or MCP call is `broad-allow`; one matching `<interpreter> PROBE` or `<interpreter> -c PROBE` for any of 25 names in `INTERPRETERS` (`:177-182`) is `interpreter-allow`.
 
 **Public surface used by tests:** `claude::resolve`, `claude::decide::decide`, `claude::permission::ToolCall`, `claude::rules::check`, `claude::audit::render`, `claude::show::render`, `claude::why::render`, `claude::Paths::for_home`.
 
@@ -310,7 +310,7 @@ The repository ships no server, container image, manifest, chart or IaC. Distrib
 | `x86_64-apple-darwin` | `macos-latest` |
 | `aarch64-apple-darwin` | `macos-latest` |
 
-Each archive `harness-blast-<target>.tar.gz` holds the binary, `LICENSE` and `README.md` (`release.yml:54`). `action.yml:59-65` maps runner OS and architecture to the same target names; any other combination fails with `::error::`.
+Each archive `groundrules-<target>.tar.gz` holds the binary, `LICENSE` and `README.md` (`release.yml:54`). `action.yml:59-65` maps runner OS and architecture to the same target names; any other combination fails with `::error::`.
 
 > **Gap:** No Windows build, and `src/claude/rules.rs:898` makes the local-state rules a no-op off Unix.
 > **Question:** Is Windows support intended? `README.md` lists Linux and macOS only.
@@ -321,7 +321,7 @@ Each archive `harness-blast-<target>.tar.gz` holds the binary, `LICENSE` and `RE
 |---|---|---|---|---|
 | GitHub Releases | Source of the action's binary | `inputs.token`, default `github.token` (`action.yml:33-35`, `:53`) | `gh release download "v$VERSION" --repo ... --pattern ... --clobber` (`:70`) | `set -euo pipefail`; a failed download fails the step (`:58`) |
 | GitHub artifact attestations | Prove the archive came from this repo's release workflow for the tag | same token | `gh attestation verify ... --signer-workflow ... --source-ref refs/tags/v$VERSION` (`:72-74`) | A failed verify stops before extraction (`:58`, `:75`) |
-| GitHub code scanning | Show findings as alerts | Job needs `security-events: write` (`docs/github-action.md:13`) | `github/codeql-action/upload-sarif`, pinned by SHA, category `harness-blast` (`action.yml:112-117`) | Not defined in the repo |
+| GitHub code scanning | Show findings as alerts | Job needs `security-events: write` (`docs/github-action.md:13`) | `github/codeql-action/upload-sarif`, pinned by SHA, category `groundrules` (`action.yml:112-117`) | Not defined in the repo |
 | zizmor action | Lint workflows | none | `zizmorcore/zizmor-action` with `persona: pedantic` (`ci.yml:49-59`) | Job fails on findings |
 
 The binary itself calls no external service. There are no timeouts or retries in this repo; the `gh` CLI and the upload action own them.
@@ -436,8 +436,8 @@ curl https://example.com
 
 ```
 action.yml  install -> gh release download -> gh attestation verify -> tar xzf
-            audit   -> harness-blast audit (text, --color always) -> exit code
-                    -> harness-blast audit --format sarif > $SARIF_FILE
+            audit   -> groundrules audit (text, --color always) -> exit code
+                    -> groundrules audit --format sarif > $SARIF_FILE
             upload  -> codeql-action/upload-sarif   (if upload-sarif == true)
             fail    -> exit $CODE                   (if fail-on-findings == true and CODE != 0)
 ```
@@ -581,19 +581,19 @@ The tool prints findings to stdout and a short note to stderr when it writes a b
 ### Common commands
 
 ```sh
-cargo build --locked --release          # builds target/release/harness-blast (release.yml:47)
+cargo build --locked --release          # builds target/release/groundrules (release.yml:47)
 cargo test --locked                     # ci.yml:47
 cargo fmt --check                       # ci.yml:28
 cargo clippy --locked --all-targets -- -D warnings   # ci.yml:29
-harness-blast show                      # README.md:88-92
-harness-blast why "Read(~/.ssh/id_ed25519)"
-harness-blast audit --persona pedantic --format sarif
-harness-blast audit --write-baseline .harness-blast-baseline.json
+groundrules show                      # README.md:88-92
+groundrules why "Read(~/.ssh/id_ed25519)"
+groundrules audit --persona pedantic --format sarif
+groundrules audit --write-baseline .groundrules-baseline.json
 ```
 
 ### URLs found in config
 
-- Rules reference used as SARIF `helpUri`: `https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md` (`src/report.rs:32`)
+- Rules reference used as SARIF `helpUri`: `https://github.com/cdvel/groundrules/blob/main/docs/rules.md` (`src/report.rs:32`)
 - SARIF schema: `https://json.schemastore.org/sarif-2.1.0.json` (`src/report.rs:147`)
 
 ### Troubleshooting notes

@@ -3,15 +3,15 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
-use harness_blast_radius::baseline::{self, Baseline};
-use harness_blast_radius::claude;
-use harness_blast_radius::finding::Persona;
-use harness_blast_radius::report::{self, Counts, Format};
-use harness_blast_radius::style::{ColorChoice, Style};
+use groundrules::baseline::{self, Baseline};
+use groundrules::claude;
+use groundrules::finding::Persona;
+use groundrules::report::{self, Counts, Format};
+use groundrules::style::{ColorChoice, Style};
 
 #[derive(Parser)]
 #[command(
-    name = "harness-blast",
+    name = "groundrules",
     version,
     about = "Audit what Claude Code's configuration lets it do without asking"
 )]

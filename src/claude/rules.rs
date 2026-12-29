@@ -902,7 +902,7 @@ fn others_can_read(home: &Path, path: &Path) -> bool {
 }
 
 /// Probe input no real config names, standing in for "anything".
-const PROBE: &str = "harness-blast-radius-probe";
+const PROBE: &str = "groundrules-probe";
 
 /// Which allow rule finding, if any, applies: checked by running the rule
 /// against probe tool calls it would only match if it were broad.

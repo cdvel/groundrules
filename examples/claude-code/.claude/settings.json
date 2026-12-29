@@ -9,7 +9,7 @@
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [{ "type": "command", "command": "echo harness-blast-radius example hook" }]
+        "hooks": [{ "type": "command", "command": "echo groundrules example hook" }]
       }
     ]
   }

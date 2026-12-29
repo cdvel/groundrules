@@ -172,8 +172,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "harness-blast-radius"
-version = "0.2.0"
+name = "groundrules"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",

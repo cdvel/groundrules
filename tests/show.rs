@@ -1,7 +1,7 @@
 mod common;
 
-use harness_blast_radius::claude;
-use harness_blast_radius::style::Style;
+use groundrules::claude;
+use groundrules::style::Style;
 
 fn show(fixture: &str) -> String {
     common::run(fixture, |paths| {

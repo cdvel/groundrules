@@ -27,9 +27,9 @@ pub struct Counts {
     pub stale: usize,
 }
 
-const TOOL: &str = "harness-blast";
+const TOOL: &str = "groundrules";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const RULES_URL: &str = "https://github.com/cdvel/harness-blast-radius/blob/main/docs/rules.md";
+const RULES_URL: &str = "https://github.com/cdvel/groundrules/blob/main/docs/rules.md";
 
 fn confidence_name(c: Confidence) -> &'static str {
     match c {
@@ -150,7 +150,7 @@ pub fn sarif(root: &Path, shown: &[&Finding]) -> String {
             "tool": { "driver": {
                 "name": TOOL,
                 "version": VERSION,
-                "informationUri": "https://github.com/cdvel/harness-blast-radius",
+                "informationUri": "https://github.com/cdvel/groundrules",
                 "rules": rule_entries,
             }},
             "originalUriBaseIds": {
